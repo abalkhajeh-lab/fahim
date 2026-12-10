@@ -125,6 +125,18 @@
     return { text };
   }
 
+
+  // Drops hesitation sounds (اااا، وااا، آه، إمم، uh, um) and cut-off words ("ال- الإعلام" → "الإعلام"),
+  // since they only mean the speaker is forming the sentence.
+  function cleanFillers(t) {
+    let s = ' ' + String(t || '') + ' ';
+    const filler = /(^|[\s،,.…؟?!])(?:و?[اأآإ]{2,}[هح]*|و?[اأآإ]ه+|و?إ?[اأ]?مم+|هم{2,}|ا?ممم*|uh+|uhm+|um+|umm+|erm+|ah+|eh+)(?=[\s،,.…؟?!]|$)[،,.…]*/giu;
+    for (let i = 0; i < 3; i++) s = s.replace(filler, '$1');
+    s = s.replace(/(^|\s)[؀-ۿA-Za-z]{1,6}-(?=\s)/g, '$1');
+    return s.replace(/\s+([،,.؟?!])/g, '$1').replace(/([،,])\s*[،,]+/g, '$1').replace(/\s{2,}/g, ' ').replace(/^[\s،,.…]+/, '').trim();
+  }
+  window.fahimCleanFillers = cleanFillers;
+
   // Browser speech recognition, shaped like the artifact "dictation" capability.
   function makeDictation() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -151,10 +163,10 @@
             let interim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const res = ev.results[i];
-              if (res.isFinal) emit(hf, { text: res[0].transcript.trim() });
+              if (res.isFinal) { const c = cleanFillers(res[0].transcript); if (c) emit(hf, { text: c }); }
               else interim += res[0].transcript;
             }
-            if (interim) emit(hp, { text: interim.trim() });
+            if (interim) emit(hp, { text: cleanFillers(interim) });
           };
           r.onerror = ev => {
             const c = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'not_granted' : ev.error;
@@ -352,7 +364,7 @@
       const p = new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); })
         .then(b64 => postJson('/api/stt', { audio: b64, type: blob.type }))
         .catch(e => { sttFail(e && e.code); return { text: '' }; });
-      queue = queue.then(() => p).then(r => { if (r && r.text) emit(hf, { text: r.text }); }).finally(() => { pending--; });
+      queue = queue.then(() => p).then(r => { const c = r && cleanFillers(r.text); if (c) emit(hf, { text: c }); }).finally(() => { pending--; });
     }
     // Shows a short message instead of putting the raw error in the message box (it used to get sent as a chat message).
     let lastErr = '';
