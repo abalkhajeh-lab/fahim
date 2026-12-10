@@ -1,5 +1,5 @@
 {
-  "functions": { "api/chat.js": { "maxDuration": 120 } },
+  "functions": { "api/chat.js": { "maxDuration": 300 } },
   "headers": [
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ]
