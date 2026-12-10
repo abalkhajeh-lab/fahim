@@ -8,7 +8,11 @@ async function resolveDefault(xi) {
   const u = new URL('https://api.elevenlabs.io/v2/voices');
   u.searchParams.set('search', process.env.ELEVENLABS_DEFAULT_NAME || 'Khalifa'); u.searchParams.set('page_size', '10'); u.searchParams.set('include_total_count', 'false');
   const r = await fetch(u, { headers: { 'xi-api-key': xi } });
-  if (!r.ok) return null;
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    console.error('ElevenLabs voices', r.status, t.slice(0, 500));
+    throw { code: /missing_permission/i.test(t) ? 'voices_permission' : 'eleven_error', status: r.status };
+  }
   const j = await r.json();
   const v = (j.voices || [])[0];
   defaultVoiceId = v ? v.voice_id : null;
@@ -27,7 +31,11 @@ export default async function handler(req, res) {
   if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
   const body0 = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   let vid = String(body0.voice_id || '').replace(/[^A-Za-z0-9]/g, '');
-  if (vid === 'default' && xi) { try { vid = await resolveDefault(xi) || ''; } catch (e) { vid = ''; } }
+  if (vid === 'default' && xi) {
+    try { vid = await resolveDefault(xi) || ''; }
+    catch (e) { res.status(502).json({ error: 'ElevenLabs voices ' + (e.status || ''), code: e.code || 'eleven_error' }); return; }
+    if (!vid) { res.status(502).json({ error: 'Default voice not found in the ElevenLabs account', code: 'voice_not_found' }); return; }
+  }
   if (vid && xi) {
     const text = String(body0.text || '').slice(0, 2500).trim();
     if (!text) { res.status(400).json({ error: 'no text' }); return; }
@@ -37,7 +45,16 @@ export default async function handler(req, res) {
         headers: { 'xi-api-key': xi, 'content-type': 'application/json', accept: 'audio/mpeg' },
         body: JSON.stringify({ text, model_id: (process.env.ELEVENLABS_MODEL || 'eleven_v3').trim() })
       });
-      if (!r.ok) { const t = await r.text().catch(() => ''); res.status(502).json({ error: 'ElevenLabs error ' + r.status + ' ' + t.slice(0, 200), code: 'eleven_error' }); return; }
+      if (!r.ok) {
+        const t = await r.text().catch(() => '');
+        console.error('ElevenLabs TTS', r.status, t.slice(0, 500));
+        const code = /missing_permission/i.test(t) ? 'tts_permission'
+          : /quota|credits/i.test(t) ? 'tts_quota'
+          : (r.status === 401 || r.status === 403) ? 'tts_auth'
+          : r.status === 404 ? 'voice_not_found' : 'eleven_error';
+        res.status(502).json({ error: 'ElevenLabs TTS ' + r.status, code });
+        return;
+      }
       res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('Cache-Control', 'no-store');
       res.status(200).send(Buffer.from(await r.arrayBuffer())); return;
     } catch (e) { res.status(502).json({ error: 'Could not reach ElevenLabs', code: 'eleven_error' }); return; }
