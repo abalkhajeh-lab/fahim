@@ -32,3 +32,6 @@ Without these, Fahim uses the phone's built-in voice. Optional `AZURE_VOICE` swi
 ## ElevenLabs voices
 Add `ELEVENLABS_API_KEY` in Vercel (elevenlabs.io → Developers → API Keys, with Text to Speech and Voices read access) and redeploy.
 Then tap **🎙️ صوت فهيم** in the app to preview and pick any voice in your ElevenLabs account. Optional `ELEVENLABS_MODEL` (default `eleven_v3`; default voice: first one named Khalifa, or set `ELEVENLABS_DEFAULT_VOICE`).
+
+## Voice input on iPhone
+iPhone home-screen apps can't use the browser's speech recognition, so on iPhone Fahim records with the mic and transcribes on the server with ElevenLabs Scribe (`/api/stt`, same `ELEVENLABS_API_KEY`). Optional `ELEVENLABS_STT_MODEL` (default `scribe_v2`).

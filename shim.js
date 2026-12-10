@@ -316,10 +316,82 @@
     row.appendChild(b);
   });
 
+
+  // Phone dictation: records with the mic and transcribes on the server (/api/stt).
+  // Splits speech at pauses, so chat ends by itself after you stop talking and long lectures keep going.
+  function makeRecDictation() {
+    const hp = [], hf = [], hs = [];
+    const emit = (arr, v) => arr.forEach(f => { try { f(v); } catch (e) {} });
+    let stream = null, ctx = null, an = null, rec = null, timer = 0, on = false, stopReason = 'stopped';
+    let noVad = false, segStart = 0, lastVoice = 0, lastPing = 0, spoke = false, queue = Promise.resolve(), pending = 0;
+    const mime = () => ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    function transcribe(blob) {
+      pending++;
+      const p = new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); })
+        .then(b64 => postJson('/api/stt', { audio: b64, type: blob.type }))
+        .catch(e => { emit(hp, { text: '⚠️ ' + ((e && e.message) || 'STT error') }); return { text: '' }; });
+      queue = queue.then(() => p).then(r => { if (r && r.text) emit(hf, { text: r.text }); }).finally(() => { pending--; });
+    }
+    function newSegment() {
+      const m = mime();
+      const r = new MediaRecorder(stream, m ? { mimeType: m } : undefined);
+      const chunks = []; const hadSpeech = { v: false };
+      r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      r.onstop = () => { if (hadSpeech.v && chunks.length) transcribe(new Blob(chunks, { type: r.mimeType || m || 'audio/mp4' })); };
+      r._speech = hadSpeech;
+      r.start(); rec = r; segStart = Date.now(); spoke = false; lastVoice = Date.now();
+    }
+    function cutSegment(restart) {
+      const r = rec; rec = null;
+      if (r && r.state !== 'inactive') { r._speech.v = spoke; r.stop(); }
+      if (restart && on) newSegment();
+    }
+    function loop() {
+      if (!on) return;
+      const buf = new Float32Array(an.fftSize); an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length), now = Date.now();
+      if (noVad || rms > 0.015) { if (!spoke || now - lastPing > 1000) { emit(hp, { text: '…' }); lastPing = now; } spoke = true; lastVoice = now; }
+      if ((!noVad && spoke && now - lastVoice > 1200) || now - segStart > 25000) cutSegment(true);
+      timer = setTimeout(loop, 100);
+    }
+    async function finish() {
+      on = false; clearTimeout(timer); cutSegment(false);
+      if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+      if (ctx) ctx.close().catch(() => {}); ctx = null;
+      await new Promise(r => setTimeout(r, 50));
+      await queue;
+      emit(hs, { state: 'idle', reason: stopReason });
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden && on) { stopReason = 'hidden'; finish(); } });
+    return {
+      onPartial: f => hp.push(f), onFinal: f => hf.push(f), onState: f => hs.push(f),
+      async start() {
+        if (on) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC(); const resumed = ctx.resume().catch(() => {}); // created inside the tap, as iPhone requires
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+        catch (e) { ctx.close().catch(() => {}); ctx = null; throw { code: 'not_granted' }; }
+        await resumed; noVad = ctx.state !== 'running';
+        an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
+        on = true; stopReason = 'stopped'; newSegment();
+        emit(hs, { state: 'listening' }); loop();
+      },
+      stop() { if (on) finish(); return Promise.resolve(); }
+    };
+  }
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function getDictation() {
+    const native = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    const useRec = (isIOS || !native) && navigator.mediaDevices && window.MediaRecorder;
+    if (!useRec) return Promise.resolve(makeDictation());
+    return fetch('/api/stt').then(r => r.json()).then(j => j.configured ? makeRecDictation() : makeDictation()).catch(() => makeDictation());
+  }
+
   window.claude = {
     use(name) {
       if (name === 'sample') return Promise.resolve(sample);
-      if (name === 'dictation') return Promise.resolve(makeDictation());
+      if (name === 'dictation') return getDictation();
       if (name === 'tts') return getTTS();
       // db, mcp (Gmail, Calendar, weather), tts and desktop are Claude-only:
       // the app falls back to on-device storage and the browser's voice.
