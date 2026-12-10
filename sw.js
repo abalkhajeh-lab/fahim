@@ -1,5 +1,5 @@
 // Network first, so updates show right away; falls back to the cached app when offline.
-const CACHE = 'fahim-v1';
+const CACHE = 'fahim-v2';
 const SHELL = ['/', '/shim.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });

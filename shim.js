@@ -6,6 +6,26 @@
   const setPass = v => { try { localStorage.setItem(PASS_KEY, v); } catch (e) {} };
   let askingPass = null;
 
+
+  // In-page passcode box (window.prompt is unreliable in iPhone home-screen apps).
+  function askPass() {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('style', 'position:fixed;inset:0;z-index:99;background:rgba(27,38,36,.45);display:grid;place-items:center;padding:20px');
+      wrap.innerHTML = '<form style="background:#fff;border-radius:24px;padding:22px;max-width:340px;width:100%;display:grid;gap:12px;font:16px/1.5 \'IBM Plex Sans Arabic\',sans-serif;text-align:center">'
+        + '<b style="font-size:18px">رمز فهيم السري</b><span style="color:#5B6764;font-size:14px">Enter your Fahim passcode</span>'
+        + '<input type="password" autocomplete="current-password" style="font-size:18px;padding:12px 16px;border-radius:999px;border:1.5px solid #E6E0D6;text-align:center">'
+        + '<button style="min-height:48px;border:0;border-radius:999px;background:#0E6B66;color:#fff;font-weight:600;font-size:16px">دخول / OK</button>'
+        + '<button type="button" data-x style="border:0;background:none;color:#5B6764">إلغاء / Cancel</button></form>';
+      document.body.appendChild(wrap);
+      const inp = wrap.querySelector('input');
+      const done = v => { wrap.remove(); resolve(v); };
+      wrap.querySelector('form').onsubmit = e => { e.preventDefault(); done(inp.value.trim()); };
+      wrap.querySelector('[data-x]').onclick = () => done('');
+      setTimeout(() => inp.focus(), 50);
+    });
+  }
+
   async function callApi(body) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const r = await fetch('/api/chat', {
@@ -14,9 +34,8 @@
         body: JSON.stringify(body)
       });
       if (r.status === 401) {
-        if (!askingPass) askingPass = Promise.resolve().then(() => {
-          const v = window.prompt('أدخل رمز فهيم السري / Enter your Fahim passcode');
-          if (v) setPass(v.trim());
+        if (!askingPass) askingPass = askPass().then(v => {
+          if (v) setPass(v);
           askingPass = null;
           return !!v;
         });
