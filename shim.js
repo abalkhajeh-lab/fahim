@@ -191,9 +191,31 @@
     const hs = [];
     const emit = st => hs.forEach(f => { try { f({ state: st }); } catch (e) {} });
     let run = 0, playing = false, ssUtter = null;
+    // Tells you once why Fahim's voice failed, instead of going quiet.
+    const ttsShown = {};
+    function ttsFail(code) {
+      if (ttsShown[code]) return; ttsShown[code] = 1;
+      const en = (() => { try { return localStorage.getItem('fahim-lang') === 'en'; } catch (e) { return false; } })();
+      const M = {
+        tts_permission: ['صوت فهيم موقف: مفتاح ElevenLabs ما فيه صلاحية Text to Speech. فعّلها من إعدادات المفتاح.', 'Fahim’s voice is off: the ElevenLabs key lacks the Text to Speech permission.'],
+        voices_permission: ['صوت فهيم موقف: مفتاح ElevenLabs ما فيه صلاحية Voices (Read). فعّلها من إعدادات المفتاح.', 'Fahim’s voice is off: the ElevenLabs key lacks the Voices (Read) permission.'],
+        voice_not_found: ['ما لقيت صوت فهيم في حساب ElevenLabs. اختر صوت من زر 🎙️.', 'Couldn’t find Fahim’s voice in ElevenLabs. Pick one with the 🎙️ button.'],
+        tts_quota: ['رصيد ElevenLabs خلص، فأرد كتابة بس.', 'ElevenLabs credits ran out, so I’ll reply in text.'],
+        tts_auth: ['مفتاح ElevenLabs مرفوض، تأكد منه في Vercel.', 'The ElevenLabs key was rejected; check it in Vercel.'],
+        not_configured: ['ما فيه مفتاح صوت في Vercel.', 'No voice key is set in Vercel.'],
+        passcode: ['أدخل رمز الدخول عشان يشتغل الصوت.', 'Enter the passcode to turn on the voice.'],
+        tts_failed: ['ما قدرت أطلع الصوت، أرد كتابة.', 'Couldn’t play the voice, replying in text.']
+      };
+      const m = M[code] || M.tts_failed;
+      try { window.toast && window.toast(m[en ? 1 : 0]); } catch (e) {}
+    }
     async function fetchClip(text, rate) {
       const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify(Object.assign({ text, rate }, activeVoice && activeVoice.type === 'eleven' ? { voice_id: activeVoice.id } : {})) });
-      if (!r.ok) throw { code: 'tts_failed', status: r.status };
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        ttsFail(j.code || (r.status === 401 ? 'passcode' : 'tts_failed'));
+        throw { code: 'tts_failed', status: r.status };
+      }
       return URL.createObjectURL(await r.blob());
     }
     function playUrl(url, my) {
