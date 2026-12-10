@@ -172,7 +172,11 @@
   }
 
 
-  // Emirati voice (Azure "Hamdan") via /api/tts, shaped like the artifact "tts" capability.
+  const VKEY = 'fahim-voice';
+  const getVoice = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch (e) { return null; } };
+  let activeVoice = null; // {type:'eleven', id, name} or {type:'azure'}
+
+  // Emirati voice (Azure "Hamdan") or a chosen ElevenLabs voice via /api/tts, shaped like the artifact "tts" capability.
   // Arabic goes to Hamdan; English uses the phone's own voice.
   function makeTTS() {
     const audio = new Audio();
@@ -188,7 +192,7 @@
     const emit = st => hs.forEach(f => { try { f({ state: st }); } catch (e) {} });
     let run = 0, playing = false, ssUtter = null;
     async function fetchClip(text, rate) {
-      const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify({ text, rate }) });
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify(Object.assign({ text, rate }, activeVoice && activeVoice.type === 'eleven' ? { voice_id: activeVoice.id } : {})) });
       if (!r.ok) throw { code: 'tts_failed', status: r.status };
       return URL.createObjectURL(await r.blob());
     }
@@ -213,7 +217,7 @@
         const items = (Array.isArray(input) ? input : [Object.assign({ text: input }, opts || {})]).filter(x => x && x.text);
         const my = ++run; playing = true; emit('speaking');
         try {
-          const ar = items.map(x => (x.language || (opts && opts.language)) !== 'en');
+          const ar = items.map(x => (activeVoice && activeVoice.type === 'eleven') || (x.language || (opts && opts.language)) !== 'en');
           const clips = items.map((x, i) => ar[i] ? fetchClip(x.text, x.rate || (opts && opts.rate) || 1) : null);
           clips.forEach(p => p && p.catch(() => {}));
           for (let i = 0; i < items.length; i++) {
@@ -231,9 +235,84 @@
   }
   let ttsP = null;
   function getTTS() {
-    if (!ttsP) ttsP = fetch('/api/tts').then(r => r.json()).then(j => { if (!j.configured) throw { code: 'not_available' }; return makeTTS(); });
+    if (!ttsP) ttsP = fetch('/api/tts').then(r => r.json()).then(j => {
+      const pref = getVoice();
+      if (pref && pref.type === 'device') throw { code: 'not_available' };
+      if (pref && pref.type === 'eleven' && j.eleven) activeVoice = pref;
+      else if (j.azure) activeVoice = { type: 'azure' };
+      else throw { code: 'not_available' };
+      return makeTTS();
+    });
     return ttsP;
   }
+
+
+  // Voice picker: phone voice, Hamdan (Azure), or any voice in your ElevenLabs account.
+  async function openVoicePicker() {
+    const ar = (() => { try { return localStorage.getItem('fahim-lang') !== 'en'; } catch (e) { return true; } })();
+    const T = (a, e) => ar ? a : e;
+    const wrap = document.createElement('div');
+    wrap.setAttribute('style', 'position:fixed;inset:0;z-index:98;background:rgba(27,38,36,.45);display:grid;place-items:center;padding:16px');
+    wrap.innerHTML = '<div style="background:#fff;border-radius:24px;padding:18px;max-width:440px;width:100%;max-height:85vh;display:flex;flex-direction:column;gap:10px;font:15px/1.5 \'IBM Plex Sans Arabic\',sans-serif" dir="' + (ar ? 'rtl' : 'ltr') + '">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">' + T('اختر صوت فهيم', 'Choose Fahim’s voice') + '</b><button data-close style="border:0;background:none;font-size:24px;min-width:44px;min-height:44px">×</button></div>'
+      + '<input data-q placeholder="' + T('ابحث…', 'Search…') + '" style="font-size:16px;padding:10px 16px;border-radius:999px;border:1.5px solid #E6E0D6">'
+      + '<div data-list style="overflow-y:auto;display:grid;gap:6px">' + T('يحمّل…', 'Loading…') + '</div></div>';
+    document.body.appendChild(wrap);
+    const list = wrap.querySelector('[data-list]');
+    const prev = new Audio();
+    const close = () => { prev.pause(); wrap.remove(); };
+    wrap.querySelector('[data-close]').onclick = close;
+    wrap.onclick = e => { if (e.target === wrap) close(); };
+    let data;
+    try { data = await postJsonGet('/api/voices'); } catch (e) { list.textContent = T('ما قدرت أجيب الأصوات', 'Couldn’t load voices') + (e && e.message ? ' (' + e.message + ')' : ''); return; }
+    const cur = getVoice() || (data.azure ? { type: 'azure' } : { type: 'device' });
+    const opts = [{ type: 'device', name: T('صوت الجوال', 'Phone voice'), sub: T('مجاني، بدون إنترنت', 'Free, built in') }];
+    if (data.azure) opts.push({ type: 'azure', name: T('حمدان (إماراتي)', 'Hamdan (Emirati)'), sub: 'Microsoft Azure' });
+    for (const v of data.voices || []) opts.push({ type: 'eleven', id: v.id, name: v.name, preview: v.preview, sub: 'ElevenLabs' + [v.labels.accent, v.labels.gender, v.labels.language].filter(Boolean).map(x => ' · ' + x).join('') });
+    const isCur = o => o.type === cur.type && (o.type !== 'eleven' || o.id === cur.id);
+    const esc = x => String(x || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const draw = q => {
+      q = (q || '').toLowerCase();
+      list.innerHTML = opts.map((o, i) => (!q || (o.name + ' ' + o.sub).toLowerCase().includes(q)) ? '<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:16px;border:1.5px solid ' + (isCur(o) ? '#0E6B66' : '#E6E0D6') + '">'
+        + '<div style="flex:1;min-width:0"><b>' + esc(o.name) + (isCur(o) ? ' ✓' : '') + '</b><div style="font-size:12.5px;color:#5B6764;overflow-wrap:anywhere">' + esc(o.sub) + '</div></div>'
+        + (o.preview ? '<button data-play="' + i + '" style="min-width:44px;min-height:44px;border-radius:999px;border:1.5px solid #E6E0D6;background:#F7F4EE">▶</button>' : '')
+        + '<button data-pick="' + i + '" style="min-height:44px;padding:0 16px;border:0;border-radius:999px;background:#0E6B66;color:#fff;font-weight:600">' + T('اختر', 'Use') + '</button></div>' : '').join('')
+        + (data.eleven ? '' : '<div style="font-size:13px;color:#5B6764;padding:6px">' + T('لأصوات ElevenLabs أضف ELEVENLABS_API_KEY في Vercel.', 'For ElevenLabs voices, add ELEVENLABS_API_KEY in Vercel.') + '</div>');
+    };
+    draw('');
+    wrap.querySelector('[data-q]').oninput = e => draw(e.target.value);
+    list.onclick = e => {
+      const pl = e.target.closest('[data-play]'); if (pl) { prev.src = opts[+pl.dataset.play].preview; prev.play().catch(() => {}); return; }
+      const pk = e.target.closest('[data-pick]'); if (!pk) return;
+      const o = opts[+pk.dataset.pick];
+      try { localStorage.setItem(VKEY, JSON.stringify(o.type === 'eleven' ? { type: 'eleven', id: o.id, name: o.name } : { type: o.type })); } catch (err) {}
+      location.reload();
+    };
+  }
+  async function postJsonGet(url) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(url, { headers: { 'x-fahim-pass': getPass() } });
+      if (r.status === 401) {
+        if (!askingPass) askingPass = askPass().then(v => { if (v) setPass(v); askingPass = null; return !!v; });
+        if (!(await askingPass)) throw { code: 'not_granted' };
+        continue;
+      }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+      return j;
+    }
+    throw { code: 'not_granted' };
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const row = document.querySelector('.brief .row'); if (!row) return;
+    const b = document.createElement('button');
+    b.className = 'pill ghost'; b.type = 'button'; b.id = 'vpick';
+    const en = (() => { try { return localStorage.getItem('fahim-lang') === 'en'; } catch (e) { return false; } })();
+    const v = getVoice();
+    b.textContent = '🎙️ ' + (v && v.type === 'eleven' ? v.name : v && v.type === 'device' ? (en ? 'Phone voice' : 'صوت الجوال') : (en ? 'Voice' : 'صوت فهيم'));
+    b.onclick = openVoicePicker;
+    row.appendChild(b);
+  });
 
   window.claude = {
     use(name) {

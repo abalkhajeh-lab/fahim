@@ -1,4 +1,4 @@
-// Emirati voice (Hamdan) through Microsoft Azure Speech.
+// Fahim's voice: an ElevenLabs voice you pick (ELEVENLABS_API_KEY), or the Emirati Azure voice Hamdan.
 // Env: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION (e.g. uaenorth), optional AZURE_VOICE (default ar-AE-HamdanNeural), APP_PASSCODE
 const esc = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
@@ -6,10 +6,27 @@ export default async function handler(req, res) {
   const key = (process.env.AZURE_SPEECH_KEY || '').trim();
   const region = (process.env.AZURE_SPEECH_REGION || '').trim().toLowerCase().replace(/\s+/g, '');
   const voice = (process.env.AZURE_VOICE || 'ar-AE-HamdanNeural').trim();
-  if (req.method === 'GET') { res.status(200).json({ configured: !!(key && region), voice }); return; }
+  const xi = (process.env.ELEVENLABS_API_KEY || '').trim();
+  if (req.method === 'GET') { res.status(200).json({ configured: !!(key && region) || !!xi, azure: !!(key && region), eleven: !!xi, voice }); return; }
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
   const pass = process.env.APP_PASSCODE;
   if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  const body0 = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const vid = String(body0.voice_id || '').replace(/[^A-Za-z0-9]/g, '');
+  if (vid && xi) {
+    const text = String(body0.text || '').slice(0, 2500).trim();
+    if (!text) { res.status(400).json({ error: 'no text' }); return; }
+    try {
+      const r = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + vid + '?output_format=mp3_44100_128', {
+        method: 'POST',
+        headers: { 'xi-api-key': xi, 'content-type': 'application/json', accept: 'audio/mpeg' },
+        body: JSON.stringify({ text, model_id: (process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2').trim() })
+      });
+      if (!r.ok) { const t = await r.text().catch(() => ''); res.status(502).json({ error: 'ElevenLabs error ' + r.status + ' ' + t.slice(0, 200), code: 'eleven_error' }); return; }
+      res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(Buffer.from(await r.arrayBuffer())); return;
+    } catch (e) { res.status(502).json({ error: 'Could not reach ElevenLabs', code: 'eleven_error' }); return; }
+  }
   if (!key || !region) { res.status(500).json({ error: 'AZURE_SPEECH_KEY / AZURE_SPEECH_REGION not set in Vercel', code: 'not_configured' }); return; }
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const text = String(body.text || '').slice(0, 2500).trim();

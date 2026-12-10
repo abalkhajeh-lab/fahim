@@ -28,3 +28,7 @@ Uses [AudD](https://audd.io). Create a token at dashboard.audd.io and add it in 
 Uses Microsoft Azure Speech (`ar-AE-HamdanNeural`). Create a Speech resource in the Azure portal, then add in Vercel:
 `AZURE_SPEECH_KEY` (Keys and Endpoint → Key 1) and `AZURE_SPEECH_REGION` (e.g. `uaenorth`). Redeploy.
 Without these, Fahim uses the phone's built-in voice. Optional `AZURE_VOICE` switches voice (e.g. `ar-AE-FatimaNeural`).
+
+## ElevenLabs voices
+Add `ELEVENLABS_API_KEY` in Vercel (elevenlabs.io → Developers → API Keys, with Text to Speech and Voices read access) and redeploy.
+Then tap **🎙️ صوت فهيم** in the app to preview and pick any voice in your ElevenLabs account. Optional `ELEVENLABS_MODEL` (default `eleven_multilingual_v2`).
