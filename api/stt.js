@@ -20,7 +20,16 @@ export default async function handler(req, res) {
   fd.append('file', new Blob([Buffer.from(body.audio, 'base64')], { type }), 'speech.' + ext);
   try {
     const r = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': xi }, body: fd });
-    if (!r.ok) { const t = await r.text().catch(() => ''); res.status(502).json({ error: 'ElevenLabs STT ' + r.status + ' ' + t.slice(0, 200), code: 'stt_error' }); return; }
+    if (!r.ok) {
+      const t = await r.text().catch(() => '');
+      console.error('ElevenLabs STT', r.status, t.slice(0, 500));
+      const code = /missing_permission/i.test(t) ? 'stt_permission'
+        : (r.status === 401 || r.status === 403) ? 'stt_auth'
+        : r.status === 429 ? 'stt_busy'
+        : /quota|credits/i.test(t) ? 'stt_quota' : 'stt_error';
+      res.status(502).json({ error: 'ElevenLabs STT ' + r.status, code });
+      return;
+    }
     const j = await r.json();
     res.status(200).json({ text: String(j.text || '').trim() });
   } catch (e) { res.status(502).json({ error: 'Could not reach ElevenLabs', code: 'stt_error' }); }
