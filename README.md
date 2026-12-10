@@ -35,3 +35,15 @@ Then tap **🎙️ صوت فهيم** in the app to preview and pick any voice in
 
 ## Voice input on iPhone
 iPhone home-screen apps can't use the browser's speech recognition, so on iPhone Fahim records with the mic and transcribes on the server with ElevenLabs Scribe (`/api/stt`, same `ELEVENLABS_API_KEY`). Optional `ELEVENLABS_STT_MODEL` (default `scribe_v2`).
+
+### ElevenLabs key permissions (working setup, keep these)
+If the key is restricted ("Restrict Key" on), it needs all three, or voice breaks:
+
+| Permission | Setting | Used by |
+|---|---|---|
+| Text to Speech | Access | Fahim's voice (`/api/tts`) |
+| Voices | Read | Finding the default voice "Khalifa" and the 🎙️ voice picker |
+| Speech to Text | Access | Voice input on iPhone (`/api/stt`) |
+
+If one is missing, the app shows a short message naming it, and the full error is in Vercel → Logs.
+Changing permissions doesn't need a redeploy; changing the key itself does (update `ELEVENLABS_API_KEY` in Vercel).
