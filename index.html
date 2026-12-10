@@ -1404,7 +1404,7 @@ else{
     $('#save').textContent='كل شي محفوظ في حسابك ويتزامن بين الكمبيوتر والجوال. خاص فيك بس.';
    },()=>{clearTimeout(tm);$('#save').textContent='ما قدرت أوصل للحفظ، أعرض آخر نسخة.'});
   }
- }).catch(()=>{});
+ }).catch(()=>{$('#save').textContent=L('محفوظ في هذا الجوال.','Saved on this phone.')});
  C.use('sample').then(s=>{sample=s;setTimeout(runTx,500);setTimeout(clarifyMail,3000)}).catch(()=>{});
  setTimeout(()=>{if(!mcp&&mailState==='idle'){mailState='off';renderMail()}},20000);
  C.use('mcp').then(m=>{mcp=m||null;if(mcp)startMail();else{mailState='off';renderMail()}}).catch(()=>{mailState='off';renderMail()});
