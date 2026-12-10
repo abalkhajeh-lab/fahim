@@ -36,7 +36,8 @@ export default async function handler(req, res) {
 
   const quick = tier === 'quick';
   const params = {
-    model: quick ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    // Sonnet for everyday requests keeps the API bill low; set FAHIM_MODEL in Vercel to change it.
+    model: quick ? 'claude-haiku-5-5' : (process.env.FAHIM_MODEL || 'claude-sonnet-5-5').trim(),
     max_tokens: 16000,
     system: STANDALONE_NOTE,
     messages,
