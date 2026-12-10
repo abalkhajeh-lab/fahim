@@ -1,6 +1,7 @@
 // Fahim backend: a thin proxy to the Claude API so the API key stays on the server.
 // Env vars (set in Vercel → Project → Settings → Environment Variables):
 //   ANTHROPIC_API_KEY  required
+//   ANTHROPIC_WORKSPACE_ID  only if your key is scoped to the whole organization (wrkspc_...)
 //   APP_PASSCODE       recommended: a code only you know, so strangers can't use your key
 import Anthropic from '@anthropic-ai/sdk';
 
@@ -8,7 +9,8 @@ const RAW_KEY = process.env.ANTHROPIC_API_KEY || '';
 // Tolerate copy-paste mistakes: spaces, line breaks, quotes, or "ANTHROPIC_API_KEY=" pasted into the value.
 const KEY = RAW_KEY.trim().replace(/^ANTHROPIC_API_KEY\s*=\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
 const keyHint = () => '(key in Vercel starts with "' + KEY.slice(0, 10) + '…", ' + KEY.length + ' characters)';
-const client = new Anthropic({ apiKey: KEY || 'missing' });
+const WS = (process.env.ANTHROPIC_WORKSPACE_ID || '').trim();
+const client = new Anthropic({ apiKey: KEY || 'missing', ...(WS ? { defaultHeaders: { 'anthropic-workspace-id': WS } } : {}) });
 
 const STANDALONE_NOTE =
   'This is the standalone phone version of Fahim. Gmail, Google Calendar and live AccuWeather are not connected here: ' +
@@ -48,7 +50,7 @@ export default async function handler(req, res) {
     res.status(200).json({ content: msg.content, stop_reason: msg.stop_reason });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) { res.status(429).json({ error: 'rate limited', code: 'rate_limited' }); return; }
-    if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'Anthropic rejected the API key ' + keyHint() + '. It must be an API key starting with sk-ant-api03 from console.anthropic.com.', code: 'bad_key' }); return; }
+    if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'Anthropic rejected the API key ' + keyHint() + '. Check that it was copied in full and is not expired or disabled in the Claude Console.', code: 'bad_key' }); return; }
     if (err instanceof Anthropic.APIError) { res.status(502).json({ error: 'Anthropic API error ' + err.status + ': ' + err.message + ' ' + keyHint(), code: 'api_error' }); return; }
     res.status(500).json({ error: String(err && err.message || err), code: 'server_error' });
   }
