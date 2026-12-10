@@ -95,7 +95,6 @@ html[lang=en] .mlist small.ar{display:none}
     <div class="state" id="state">اسأل فهيم</div>
     <div class="hint" id="hint"></div>
     <button class="pill line hfb" id="hf" type="button" hidden aria-pressed="false"></button>
-    <button class="pill line hfb" id="song" type="button">🎵 وش هالأغنية؟</button>
    </div>
    <div class="side">
     <div class="chat">
@@ -904,8 +903,6 @@ const TOOLS=[
    if(!ms)return{raw:JSON.stringify(p||{}).slice(0,8000)};
    return{messages:ms.slice(-3).map(m=>{const d=mailDate(m.internalDate||m.date);return{from:mailName(m),received:when(d)||String(m.date||''),received_spoken:d?heardAt(d):'',received_at:stamp(d),subject:decode(m.subject||'').slice(0,150),body:String(m.plaintextBody||m.snippet||'').replace(/\s+\n/g,'\n').slice(0,9000),attachments:(m.attachments||[]).map(a=>a&&(a.filename||a.name)).filter(Boolean).slice(0,5)}})};
   }catch(e){return{error:mailErr(e),code:e&&e.code}}}},
- {name:'recognize_song',description:'تعرّف على الأغنية أو المقطع الموسيقي اللي يشتغل حول المستخدم الحين (مثل شازام): يسمع 10 ثواني من المايك ويرجع اسم الأغنية والفنان والروابط. استخدمه إذا سأل: وش هالأغنية، مين يغني، شازام',inputSchema:{type:'object',properties:{}},
-  execute:async()=>{try{const r=await songListen();return r}catch(e){return{error:(e&&e.message)||'ما قدرت أتعرف على الأغنية'}}}},
  {name:'date_calc',description:'حاسبة تواريخ دقيقة. العمليات: info (معلومات يوم: اسم اليوم ورقم الأسبوع والشهر)، add (زد أو انقص أيام أو أسابيع أو أشهر من تاريخ)، diff (الفرق بين تاريخين)، next_weekday (أول يوم معين بعد تاريخ، مثل الخميس الجاي)، weekday_dates (كل أيام يوم معين في شهر، مثل كل جمعات يناير)، week (بداية ونهاية أسبوع تاريخ معين)، month (أول وآخر يوم في شهر وعدد أيامه)، from_hijri (فقط إذا ذكر المستخدم تاريخ هجري: يحوله لميلادي)',inputSchema:{type:'object',properties:{op:{type:'string',enum:['info','add','diff','next_weekday','weekday_dates','week','month','from_hijri']},date:{type:'string',description:'YYYY-MM-DD'},from:{type:'string'},to:{type:'string'},days:{type:'number',description:'سالب للماضي'},weeks:{type:'number'},months:{type:'number'},weekday:{type:'string',description:'اسم اليوم بالعربي'},year:{type:'number'},month:{type:'number',description:'1-12'},hijri_day:{type:'number'},hijri_month:{type:'number',description:'1 محرم ... 9 رمضان ... 12 ذو الحجة'},hijri_year:{type:'number'}},required:['op']},
   execute:async a=>dateCalc(a||{})},
  {name:'delete_item',description:'احذف عنصر',inputSchema:{type:'object',properties:{type:{type:'string',enum:['tasks','appts','mem','notes']},id:{type:'string'}},required:['type','id']},
@@ -1323,14 +1320,6 @@ async function songListen(){
  finally{$('#mic').classList.remove('on');$('#state').textContent=prev}
 }
 let songLinks=null;
-$('#song').onclick=async()=>{
- if(busy||listening)return;busy=true;ssUnlock();
- try{const r=await songListen();
-  const t=r&&r.found?L('هذي أغنية «'+r.title+'» لـ '+r.artist+(r.album&&r.album!==r.title?'، من ألبوم '+r.album:'')+'.','That’s “'+r.title+'” by '+r.artist+'.'):L('ما عرفت الأغنية. جرب مرة ثانية وقرّب الجوال من الصوت.','I couldn’t recognise it. Try again closer to the music.');
-  addMsg('bot',t);if(songLinks){srcLinks(songLinks);songLinks=null;srcQ=[]}busy=false;speak(t);
- }catch(e){addMsg('bot',L('ما قدرت أسمع الأغنية','Couldn’t listen to the song')+(e&&e.message?' ('+e.message+')':''))}
- busy=false;
-};
 async function ask(text){
  text=String(text||'').trim();if(!text||busy)return;
  addMsg('me',text);$('#q').value='';
