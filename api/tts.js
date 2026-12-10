@@ -1,5 +1,19 @@
 // Fahim's voice: an ElevenLabs voice you pick (ELEVENLABS_API_KEY), or the Emirati Azure voice Hamdan.
 // Env: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION (e.g. uaenorth), optional AZURE_VOICE (default ar-AE-HamdanNeural), APP_PASSCODE
+// Default ElevenLabs voice: ELEVENLABS_DEFAULT_VOICE (an id), else the first voice in the account named like "Khalifa".
+let defaultVoiceId = null;
+async function resolveDefault(xi) {
+  if (process.env.ELEVENLABS_DEFAULT_VOICE) return process.env.ELEVENLABS_DEFAULT_VOICE.trim();
+  if (defaultVoiceId) return defaultVoiceId;
+  const u = new URL('https://api.elevenlabs.io/v2/voices');
+  u.searchParams.set('search', process.env.ELEVENLABS_DEFAULT_NAME || 'Khalifa'); u.searchParams.set('page_size', '10'); u.searchParams.set('include_total_count', 'false');
+  const r = await fetch(u, { headers: { 'xi-api-key': xi } });
+  if (!r.ok) return null;
+  const j = await r.json();
+  const v = (j.voices || [])[0];
+  defaultVoiceId = v ? v.voice_id : null;
+  return defaultVoiceId;
+}
 const esc = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
 export default async function handler(req, res) {
@@ -12,7 +26,8 @@ export default async function handler(req, res) {
   const pass = process.env.APP_PASSCODE;
   if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
   const body0 = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-  const vid = String(body0.voice_id || '').replace(/[^A-Za-z0-9]/g, '');
+  let vid = String(body0.voice_id || '').replace(/[^A-Za-z0-9]/g, '');
+  if (vid === 'default' && xi) { try { vid = await resolveDefault(xi) || ''; } catch (e) { vid = ''; } }
   if (vid && xi) {
     const text = String(body0.text || '').slice(0, 2500).trim();
     if (!text) { res.status(400).json({ error: 'no text' }); return; }
@@ -20,7 +35,7 @@ export default async function handler(req, res) {
       const r = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + vid + '?output_format=mp3_44100_128', {
         method: 'POST',
         headers: { 'xi-api-key': xi, 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify({ text, model_id: (process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2').trim() })
+        body: JSON.stringify({ text, model_id: (process.env.ELEVENLABS_MODEL || 'eleven_v3').trim() })
       });
       if (!r.ok) { const t = await r.text().catch(() => ''); res.status(502).json({ error: 'ElevenLabs error ' + r.status + ' ' + t.slice(0, 200), code: 'eleven_error' }); return; }
       res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('Cache-Control', 'no-store');

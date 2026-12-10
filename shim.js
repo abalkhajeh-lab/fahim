@@ -239,6 +239,7 @@
       const pref = getVoice();
       if (pref && pref.type === 'device') throw { code: 'not_available' };
       if (pref && pref.type === 'eleven' && j.eleven) activeVoice = pref;
+      else if (!pref && j.eleven) activeVoice = { type: 'eleven', id: 'default', name: 'Khalifa' };
       else if (j.azure) activeVoice = { type: 'azure' };
       else throw { code: 'not_available' };
       return makeTTS();
@@ -265,7 +266,8 @@
     wrap.onclick = e => { if (e.target === wrap) close(); };
     let data;
     try { data = await postJsonGet('/api/voices'); } catch (e) { list.textContent = T('ما قدرت أجيب الأصوات', 'Couldn’t load voices') + (e && e.message ? ' (' + e.message + ')' : ''); return; }
-    const cur = getVoice() || (data.azure ? { type: 'azure' } : { type: 'device' });
+    const dflt = data.eleven ? (data.voices || []).find(v => /khalifa|خليفة/i.test(v.name)) : null;
+    const cur = getVoice() || (dflt ? { type: 'eleven', id: dflt.id } : data.azure ? { type: 'azure' } : { type: 'device' });
     const opts = [{ type: 'device', name: T('صوت الجوال', 'Phone voice'), sub: T('مجاني، بدون إنترنت', 'Free, built in') }];
     if (data.azure) opts.push({ type: 'azure', name: T('حمدان (إماراتي)', 'Hamdan (Emirati)'), sub: 'Microsoft Azure' });
     for (const v of data.voices || []) opts.push({ type: 'eleven', id: v.id, name: v.name, preview: v.preview, sub: 'ElevenLabs' + [v.labels.accent, v.labels.gender, v.labels.language].filter(Boolean).map(x => ' · ' + x).join('') });
@@ -309,7 +311,7 @@
     b.className = 'pill ghost'; b.type = 'button'; b.id = 'vpick';
     const en = (() => { try { return localStorage.getItem('fahim-lang') === 'en'; } catch (e) { return false; } })();
     const v = getVoice();
-    b.textContent = '🎙️ ' + (v && v.type === 'eleven' ? v.name : v && v.type === 'device' ? (en ? 'Phone voice' : 'صوت الجوال') : (en ? 'Voice' : 'صوت فهيم'));
+    b.textContent = '🎙️ ' + (v && v.type === 'eleven' ? v.name : !v ? (en ? 'Voice' : 'صوت فهيم') : v && v.type === 'device' ? (en ? 'Phone voice' : 'صوت الجوال') : (en ? 'Voice' : 'صوت فهيم'));
     b.onclick = openVoicePicker;
     row.appendChild(b);
   });
