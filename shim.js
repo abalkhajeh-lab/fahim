@@ -50,6 +50,41 @@
     throw { code: 'not_granted' };
   }
 
+  async function postJson(url, body) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify(body) });
+      if (r.status === 401) {
+        if (!askingPass) askingPass = askPass().then(v => { if (v) setPass(v); askingPass = null; return !!v; });
+        if (!(await askingPass)) throw { code: 'not_granted' };
+        continue;
+      }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+      return j;
+    }
+    throw { code: 'not_granted' };
+  }
+
+  // Listen to the room for a few seconds and identify the song (AudD, via /api/song).
+  window.fahimSong = async function (secs) {
+    if (!navigator.mediaDevices || !window.MediaRecorder) throw { code: 'unsupported', message: 'Recording is not supported in this browser' };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) { throw { code: 'not_granted', message: 'Microphone permission denied' }; }
+    const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => { rec.onstop = r; });
+    rec.start();
+    await new Promise(r => setTimeout(r, (secs || 10) * 1000));
+    rec.stop(); await stopped;
+    stream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/mp4' });
+    const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); });
+    return postJson('/api/song', { audio: b64, type: blob.type });
+  };
+
   // sample(promptOrMessages, {tools, modelTier, onText}) -> {text}
   async function sample(input, opts) {
     opts = opts || {};

@@ -20,3 +20,6 @@ Only in the Claude version: Gmail, Google Calendar sync and sync across devices 
 - `index.html` — the app (ported from the Claude artifact)
 - `shim.js` — replaces Claude's runtime with `/api/chat` and the browser's speech features
 - `api/chat.js` — Vercel function that calls the Claude API with your key
+
+## Song recognition (🎵 What's this song?)
+Uses [AudD](https://audd.io). Create a token at dashboard.audd.io and add it in Vercel as `AUDD_API_TOKEN`, then redeploy.
