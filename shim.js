@@ -329,8 +329,26 @@
       pending++;
       const p = new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); })
         .then(b64 => postJson('/api/stt', { audio: b64, type: blob.type }))
-        .catch(e => { emit(hp, { text: '⚠️ ' + ((e && e.message) || 'STT error') }); return { text: '' }; });
+        .catch(e => { sttFail(e && e.code); return { text: '' }; });
       queue = queue.then(() => p).then(r => { if (r && r.text) emit(hf, { text: r.text }); }).finally(() => { pending--; });
+    }
+    // Shows a short message instead of putting the raw error in the message box (it used to get sent as a chat message).
+    let lastErr = '';
+    function sttFail(code) {
+      const en = (() => { try { return localStorage.getItem('fahim-lang') === 'en'; } catch (e) { return false; } })();
+      const M = {
+        stt_permission: ['تحويل الصوت لنص موقف: مفتاح ElevenLabs ما فيه صلاحية Speech to Text. فعّلها من إعدادات المفتاح، وإلين ذاك اكتب لي كتابة.', 'Voice input is off: the ElevenLabs key lacks the Speech to Text permission. Enable it in the key settings; meanwhile, type to me.'],
+        stt_auth: ['مفتاح ElevenLabs مرفوض، تأكد منه في Vercel. وإلين ذاك اكتب لي كتابة.', 'The ElevenLabs key was rejected; check it in Vercel. Meanwhile, type to me.'],
+        stt_quota: ['رصيد ElevenLabs خلص، فما أقدر أسمعك الحين. اكتب لي كتابة.', 'ElevenLabs credits ran out, so I can’t hear you now. Type to me instead.'],
+        stt_busy: ['خدمة الصوت مشغولة، عيد كلامك بعد شوي.', 'The voice service is busy, say it again in a moment.'],
+        not_granted: ['ما عندي إذن، أدخل رمز الدخول وجرب مرة ثانية.', 'No access, enter the passcode and try again.'],
+        stt_error: ['ما وصلني كلامك، جرب مرة ثانية.', 'I didn’t catch that, try again.']
+      };
+      const k = M[code] ? code : 'stt_error';
+      const fatal = k === 'stt_permission' || k === 'stt_auth' || k === 'stt_quota' || k === 'not_granted';
+      if (k !== lastErr || !fatal) { try { window.toast && window.toast(M[k][en ? 1 : 0]); } catch (e) {} }
+      lastErr = k;
+      if (fatal && on) { stopReason = 'stt_error'; finish(); }
     }
     function newSegment() {
       const m = mime();
@@ -374,7 +392,7 @@
         catch (e) { ctx.close().catch(() => {}); ctx = null; throw { code: 'not_granted' }; }
         await resumed; noVad = ctx.state !== 'running';
         an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
-        on = true; stopReason = 'stopped'; newSegment();
+        on = true; stopReason = 'stopped'; lastErr = ''; newSegment();
         emit(hs, { state: 'listening' }); loop();
       },
       stop() { if (on) finish(); return Promise.resolve(); }
