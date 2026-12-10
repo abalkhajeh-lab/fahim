@@ -749,6 +749,7 @@ async function summarize(id){
  summing.add(id);render();
  try{
   let src=n.transcript||'';
+  if(window.fahimCleanFillers){const c=window.fahimCleanFillers(src);if(c&&c!==src){src=c;await put('notes',{...n,transcript:c,transcript_orig:n.transcript_orig||n.transcript})}}
   if(src.length>45000){const outs=[];for(let i=0;i<src.length;i+=40000){const r=await sample('لخص هذا الجزء من تفريغ صوتي بعنوان "'+n.title+'" بنقاط عربية تحفظ كل المعلومات المهمة والأرقام والتواريخ والمهام. التفريغ آلي وفيه أخطاء سمعية:\n\n'+src.slice(i,i+40000),{cache:false});outs.push(r.text)}src='(ملخصات أجزاء متتالية من التسجيل)\n'+outs.join('\n\n')}
   const r=await sample(`أنت سكرتير شخصي. هذا تفريغ صوتي آلي لمحاضرة أو اجتماع بعنوان "${n.title}" بتاريخ ${n.date}. التفريغ فيه أخطاء سمعية، صححها من السياق.
 اكتب بالعربي، نص عادي بدون ** أو #، وبهذا الترتيب، كل عنوان في سطر لحاله:
