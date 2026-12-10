@@ -171,10 +171,75 @@
     };
   }
 
+
+  // Emirati voice (Azure "Hamdan") via /api/tts, shaped like the artifact "tts" capability.
+  // Arabic goes to Hamdan; English uses the phone's own voice.
+  function makeTTS() {
+    const audio = new Audio();
+    audio.setAttribute('playsinline', '');
+    const SILENT = 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQxAADB8AhSmxhIIEVCSiJrDCQBTcu3UrAIwUdkRgQbFAZC1CQEwTJ9mjRvBA4UOLD8nKVOWfh+UlK3z/177OXrfOdKl7pyn3Xf//WreyTRUoAWgBgkOAGbZHBgG1OF6zM82DWbZaUmMBptgQhGjsyYqc9ae9XFz280948NMBWInljyzsNRFLPWdnZGWrddDsjK1unuSrVN9jJsK8KuQtQCtMBjCEtImISdNKJOopIpBFpNSMbIHCSRpRR5iakjTiyzLhchUUBwCgyKiweBv/7UsQbg8isVNoMPMjAAAA0gAAABEVFGmgqK////9bP/6XCykxBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq';
+    let unlocked = false;
+    const unlock = () => {
+      if (unlocked) return; unlocked = true;
+      audio.src = SILENT; audio.play().catch(() => { unlocked = false; });
+    };
+    ['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+    const hs = [];
+    const emit = st => hs.forEach(f => { try { f({ state: st }); } catch (e) {} });
+    let run = 0, playing = false, ssUtter = null;
+    async function fetchClip(text, rate) {
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify({ text, rate }) });
+      if (!r.ok) throw { code: 'tts_failed', status: r.status };
+      return URL.createObjectURL(await r.blob());
+    }
+    function playUrl(url, my) {
+      return new Promise(res => {
+        if (my !== run) { res(); return; }
+        audio.onended = () => res(); audio.onerror = () => res();
+        audio.src = url; audio.play().catch(() => res());
+      });
+    }
+    function speakDevice(text, my) {
+      return new Promise(res => {
+        const ss = window.speechSynthesis; if (!ss || my !== run) { res(); return; }
+        const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; ssUtter = u;
+        u.onend = u.onerror = () => res(); ss.speak(u);
+      });
+    }
+    return {
+      onState: f => hs.push(f),
+      active: () => playing,
+      async speak(input, opts) {
+        const items = (Array.isArray(input) ? input : [Object.assign({ text: input }, opts || {})]).filter(x => x && x.text);
+        const my = ++run; playing = true; emit('speaking');
+        try {
+          const ar = items.map(x => (x.language || (opts && opts.language)) !== 'en');
+          const clips = items.map((x, i) => ar[i] ? fetchClip(x.text, x.rate || (opts && opts.rate) || 1) : null);
+          clips.forEach(p => p && p.catch(() => {}));
+          for (let i = 0; i < items.length; i++) {
+            if (my !== run) break;
+            if (!ar[i]) { await speakDevice(items[i].text, my); continue; }
+            let url; try { url = await clips[i]; } catch (e) { if (i === 0) throw e; break; }
+            await playUrl(url, my); URL.revokeObjectURL(url);
+          }
+        } finally { if (my === run) { playing = false; emit('idle'); } }
+      },
+      async stop() { run++; playing = false; try { audio.pause(); } catch (e) {} try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} emit('idle'); },
+      async pause() { audio.pause(); try { window.speechSynthesis && window.speechSynthesis.pause(); } catch (e) {} },
+      async resume() { audio.play().catch(() => {}); try { window.speechSynthesis && window.speechSynthesis.resume(); } catch (e) {} }
+    };
+  }
+  let ttsP = null;
+  function getTTS() {
+    if (!ttsP) ttsP = fetch('/api/tts').then(r => r.json()).then(j => { if (!j.configured) throw { code: 'not_available' }; return makeTTS(); });
+    return ttsP;
+  }
+
   window.claude = {
     use(name) {
       if (name === 'sample') return Promise.resolve(sample);
       if (name === 'dictation') return Promise.resolve(makeDictation());
+      if (name === 'tts') return getTTS();
       // db, mcp (Gmail, Calendar, weather), tts and desktop are Claude-only:
       // the app falls back to on-device storage and the browser's voice.
       return Promise.reject({ code: 'not_available' });

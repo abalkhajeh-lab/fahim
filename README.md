@@ -23,3 +23,8 @@ Only in the Claude version: Gmail, Google Calendar sync and sync across devices 
 
 ## Song recognition (🎵 What's this song?)
 Uses [AudD](https://audd.io). Create a token at dashboard.audd.io and add it in Vercel as `AUDD_API_TOKEN`, then redeploy.
+
+## Emirati voice (Hamdan)
+Uses Microsoft Azure Speech (`ar-AE-HamdanNeural`). Create a Speech resource in the Azure portal, then add in Vercel:
+`AZURE_SPEECH_KEY` (Keys and Endpoint → Key 1) and `AZURE_SPEECH_REGION` (e.g. `uaenorth`). Redeploy.
+Without these, Fahim uses the phone's built-in voice. Optional `AZURE_VOICE` switches voice (e.g. `ar-AE-FatimaNeural`).

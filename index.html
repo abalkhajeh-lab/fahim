@@ -832,7 +832,7 @@ async function speak(text,force){
  const clean=spoken(text);if(!clean)return;
  if(tts){
   try{const o=vopt(clean),ls=sentences(clean);setState('speaking');await tts.speak(ls.length>1?ls.slice(0,30).map(x=>Object.assign({text:x},vopt(x))):ls[0],o);return}
-  catch(e){if(e&&e.code==='not_granted'){tts=null;ttsDenied=true;voiceBtn()}else{if(!busy&&!listening)setState('idle');return}}
+  catch(e){if(e&&e.code==='not_granted'){tts=null;ttsDenied=true;voiceBtn()}else if(!ss){if(!busy&&!listening)setState('idle');return}}
  }
  if(await nativeReady()){setState('speaking');return speakNative(clean)}
  if(ss&&!ttsDenied)return speakSS(clean);
@@ -931,7 +931,7 @@ ${calendarText()}
 
 القواعد:
 - اللغة: رد دائماً بنفس لغة رسالة المستخدم الحالية. إذا كتب أو تكلم بالإنجليزي رد بالإنجليزي وترجم له أي بيانات عربية، وإذا بالعربي رد بالعربي.
-- رد باللهجة الخليجية، قصير جداً (جملة أو جملتين) لأن ردك ينقرأ بالصوت. بدون إيموجي ولا قوائم ولا رموز.
+- رد باللهجة الإماراتية (مثل: شو، وايد، عيل، الحين، زين، إن شاء الله، مب، ما عليه)، قصير جداً (جملة أو جملتين) لأن ردك ينقرأ بالصوت. بدون إيموجي ولا قوائم ولا رموز.
 - التواريخ: استخدم التقويم فوق للأيام القريبة. «الخميس الجاي» = أول خميس بعد اليوم. «الأسبوع الجاي» = من الاثنين للأحد الجاي. لأي حساب ثاني (تاريخ بعيد، بعد كذا أسبوع أو شهر، الفرق بين تاريخين، كل أيام جمعة في شهر) استخدم date_calc ولا تحسب بنفسك. لما تذكر تاريخ قل اسم اليوم معه.
 - استخدم التاريخ الميلادي دائماً في كل الحسابات والردود والتسجيل. لا تذكر التاريخ الهجري أبداً إلا إذا المستخدم طلبه بنفسه.
 - أي شي لازم يسويه (مهمة) سجله بأداة add_task. حوّل «بكرة» و«بعد بكرة» و«الأحد الجاي» لتاريخ YYYY-MM-DD. إذا ما ذكر يوم فهي لليوم.
