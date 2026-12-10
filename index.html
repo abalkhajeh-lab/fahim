@@ -808,10 +808,12 @@ document.addEventListener('click',e=>{
 function count(n){return n===1?'مهمة وحدة':n===2?'مهمتين':n<=10?n+' مهام':n+' مهمة'}
 function briefEN(){
  const t=today(),h=new Date().getHours(),pl=(n,w)=>n+' '+w+(n===1?'':'s');
- const td=S.tasks.filter(x=>!x.done&&x.date<=t),tm=S.tasks.filter(x=>!x.done&&x.date===addDays(t,1));
- const ap=S.appts.filter(a=>{const n=diff(a.date);return n>=0&&n<=3}).sort(byWhen);
+ const td=S.tasks.filter(x=>!x.done&&x.date===t),late=S.tasks.filter(x=>!x.done&&x.date<t),tm=S.tasks.filter(x=>!x.done&&x.date===addDays(t,1));
+ const apT=S.appts.filter(a=>a.date===t).sort(byWhen),ap=S.appts.filter(a=>{const n=diff(a.date);return n>=1&&n<=3}).sort(byWhen);
  let s=(h<12?'Good morning':'Good evening')+'. Today is '+nice(t)+'. ';
- s+=td.length?'You have '+pl(td.length,'task')+': '+td.map(x=>tx(x.text)).join(', ')+'. ':'No tasks for today. ';
+ s+=apT.length?'Today’s appointments: '+apT.map(a=>tx(a.title)+(a.time?' at '+t12(a.time):'')).join(', ')+'. ':'No appointments today. ';
+ s+=td.length?'Today’s tasks: '+td.map(x=>tx(x.text)).join(', ')+'. ':'No tasks for today. ';
+ if(late.length)s+='Still open from earlier: '+late.map(x=>tx(x.text)).join(', ')+'. ';
  if(tm.length)s+='And '+pl(tm.length,'task')+' tomorrow. ';
  const em=S.mail.length?mailIn(t,t):null;if(em){const u=em.filter(x=>x.unread).length;s+=!em.length?'No email today yet. ':pl(em.length,'email')+' arrived today'+(u?', '+u+' unread':'')+'. '}
  const rp=S.mail.filter(x=>x.needs_reply&&x.t>Date.now()-3*864e5);if(rp.length)s+=pl(rp.length,'email')+' need'+(rp.length===1?'s':'')+' your reply. ';
@@ -822,10 +824,13 @@ function briefEN(){
 function brief(){
  if(EN)return briefEN();
  const t=today(),h=new Date().getHours();
- const td=S.tasks.filter(x=>!x.done&&x.date<=t),tm=S.tasks.filter(x=>!x.done&&x.date===addDays(t,1));
- const ap=S.appts.filter(a=>{const n=diff(a.date);return n>=0&&n<=3}).sort(byWhen);
+ const td=S.tasks.filter(x=>!x.done&&x.date===t),late=S.tasks.filter(x=>!x.done&&x.date<t),tm=S.tasks.filter(x=>!x.done&&x.date===addDays(t,1));
+ const apT=S.appts.filter(a=>a.date===t).sort(byWhen),ap=S.appts.filter(a=>{const n=diff(a.date);return n>=1&&n<=3}).sort(byWhen);
  let s=(h<12?'صباح الخير':'مساء الخير')+'. اليوم '+nice(t)+'. ';
- s+=td.length?'عندك '+count(td.length)+': '+td.map(x=>tx(x.text)).join('، ')+'. ':'ما عندك مهام لليوم. ';
+ // Today's own appointments and tasks come first, then everything else.
+ s+=apT.length?'مواعيدك اليوم: '+apT.map(a=>tx(a.title)+(a.time?' الساعة '+t12(a.time):'')).join('، ')+'. ':'ما عندك مواعيد اليوم. ';
+ s+=td.length?'ومهام اليوم '+count(td.length)+': '+td.map(x=>tx(x.text)).join('، ')+'. ':'وما عندك مهام لليوم. ';
+ if(late.length)s+='وباقي من أيام قبل '+count(late.length)+': '+late.map(x=>tx(x.text)).join('، ')+'. ';
  if(tm.length)s+='وبكرة '+count(tm.length)+'. ';
  const em=S.mail.length?mailIn(t,t):null;if(em)s+=!em.length?'ما وصلك إيميل اليوم للحين. ':'وصلك اليوم '+em.length+' إيميل'+(em.filter(x=>x.unread).length?'، منها '+em.filter(x=>x.unread).length+' ما قريتها':'')+'. ';{const rp=S.mail.filter(x=>x.needs_reply&&x.t>Date.now()-3*864e5);if(rp.length)s+=(rp.length===1?'فيه إيميل واحد يحتاج رد منك: ':'فيه '+rp.length+' إيميلات تحتاج رد منك: ')+rp.slice(0,3).map(x=>x.sender_ar||x.from.replace(/\s*<[^>]*>$/,'')).join('، ')+'. '}
  if(!wxLine){const sw=storedWx('Al Ain');const d=sw&&sw.days&&sw.days.find(x=>x.date===t);if(d)s+='الطقس في العين اليوم: العظمى '+Math.round(d.max_c)+' والصغرى '+Math.round(d.min_c)+'، '+d.day_sky+'. '}
@@ -1018,6 +1023,7 @@ ${calendarText()}
 - إذا قال إنه حط غرض في مكان أو طلب تتذكر معلومة، استخدم remember. إذا الغرض موجود في القائمة مرر نفس id عشان يتحدث مكانه.
 - إذا سأل وين غرض، جاوب من قائمة items فقط. إذا مو موجود قل إنه ما قال لك عنه.
 - إذا سأل عن مهامه أو مواعيده جاوب من البيانات. إذا قال خلّص مهمة استخدم complete_task. للحذف delete_item.
+- قاعدة ثابتة: إذا سأل «شو عندي اليوم» أو «وش برنامجي اليوم» أو أي سؤال عن يومه، ابدأ دائماً بمواعيد اليوم نفسه (${t}) مرتبة بالوقت، وبعدها مهام اليوم نفسه اللي ما خلصت. إذا ما عنده مواعيد أو مهام اليوم، قل هذا أول بجملة قصيرة. بعدها بس كمّل بالباقي (مهام متأخرة من أيام قبل، أو شي ثاني مهم). لا تبدأ أبداً بمهام أو مواعيد أيام ثانية. ومسموح الرد هنا يطول لثلاث جمل.
 - items فيها أماكن أغراضه ومعلومات عنه (اسمه، مدينته، أشياء يحبها). إذا سأل عن نفسه جاوب منها، وإذا عطاك معلومة عنه احفظها بـ remember.
 - notes فيها ملخصات المحاضرات والاجتماعات المسجلة. إذا سأل عنها جاوب منها. إذا طلب رسم بياني أو مقارنة أرقام لتسجيل، استخدم draw_charts. إذا طلب خريطة ذهنية، استخدم draw_mindmap.
 - الإيميلات: البرنامج يحفظ كل إيميل يوصل (من كل الفئات، حتى الإعلانات) في سجل كامل. emails_today فيها كل إيميلات اليوم. لأي فترة ثانية استخدم list_emails، فهي ترجع كل الإيميلات بدون استثناء. استخدم search_email بس للبحث داخل محتوى الإيميلات أو لفترة قبل بداية السجل (emails_synced.from).
