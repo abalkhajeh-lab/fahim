@@ -1,0 +1,51 @@
+// Fahim backend: a thin proxy to the Claude API so the API key stays on the server.
+// Env vars (set in Vercel → Project → Settings → Environment Variables):
+//   ANTHROPIC_API_KEY  required
+//   APP_PASSCODE       recommended: a code only you know, so strangers can't use your key
+import Anthropic from '@anthropic-ai/sdk';
+
+const client = new Anthropic();
+
+const STANDALONE_NOTE =
+  'This is the standalone phone version of Fahim. Gmail, Google Calendar and live AccuWeather are not connected here: ' +
+  'if the user asks about email, say email is only available in the Claude version of Fahim. Appointments are saved in the app (not Google Calendar). ' +
+  'For weather, news, prices and any current facts, use the web_search tool. Tasks, appointments, items and notes are saved on this phone.';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+  const pass = process.env.APP_PASSCODE;
+  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!process.env.ANTHROPIC_API_KEY) { res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set in Vercel', code: 'not_configured' }); return; }
+
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  if (!messages.length) { res.status(400).json({ error: 'no messages' }); return; }
+  const tier = body.tier;
+  const userTools = (Array.isArray(body.tools) ? body.tools : []).slice(0, 40).map(t => ({
+    name: String(t.name), description: String(t.description || ''), input_schema: t.input_schema || { type: 'object', properties: {} }
+  }));
+  const tools = [...userTools];
+  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: 5 });
+
+  const quick = tier === 'quick';
+  const params = {
+    model: quick ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    max_tokens: 16000,
+    system: STANDALONE_NOTE,
+    messages,
+    output_config: { effort: quick ? 'low' : tier === 'complex' ? 'medium' : 'low' },
+  };
+  if (tools.length) params.tools = tools;
+
+  try {
+    const msg = quick
+      ? await client.messages.create(params)
+      : await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    res.status(200).json({ content: msg.content, stop_reason: msg.stop_reason });
+  } catch (err) {
+    if (err instanceof Anthropic.RateLimitError) { res.status(429).json({ error: 'rate limited', code: 'rate_limited' }); return; }
+    if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'Invalid ANTHROPIC_API_KEY', code: 'bad_key' }); return; }
+    if (err instanceof Anthropic.APIError) { res.status(502).json({ error: err.message, code: 'api_error' }); return; }
+    res.status(500).json({ error: String(err && err.message || err), code: 'server_error' });
+  }
+}

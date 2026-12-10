@@ -1,0 +1,22 @@
+# فهيم (Fahim) — phone app
+
+Fahim as a standalone web app you can add to your iPhone home screen.
+
+## Deploy on Vercel
+1. vercel.com → **Add New → Project** → import `abalkhajeh-lab/fahim` (Framework preset: **Other**, no build command).
+2. Before deploying, open **Environment Variables** and add:
+   - `ANTHROPIC_API_KEY` — your key from console.anthropic.com (API usage is billed to you).
+   - `APP_PASSCODE` — any secret code. The app asks for it once on each phone, so nobody else can use your key.
+3. Deploy. If you add or change a variable later, redeploy so it takes effect.
+
+## Install on iPhone
+Open the Vercel link in **Safari** → Share → **Add to Home Screen**.
+
+## What works here vs. inside Claude
+Works: chat by typing or voice, tasks, appointments, "where did I put…", lecture/meeting notes with summaries, mind maps and charts, YouTube, web search (news, weather), spoken replies, Arabic/English.
+Only in the Claude version: Gmail, Google Calendar sync and sync across devices (the phone app saves on the phone).
+
+## Files
+- `index.html` — the app (ported from the Claude artifact)
+- `shim.js` — replaces Claude's runtime with `/api/chat` and the browser's speech features
+- `api/chat.js` — Vercel function that calls the Claude API with your key

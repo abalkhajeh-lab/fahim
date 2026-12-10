@@ -1,0 +1,133 @@
+// Fahim standalone runtime: replaces the Claude artifact runtime (window.claude.use)
+// with a small Vercel backend (/api/chat) and the browser's own speech features.
+(function () {
+  const PASS_KEY = 'fahim-pass';
+  const getPass = () => { try { return localStorage.getItem(PASS_KEY) || ''; } catch (e) { return ''; } };
+  const setPass = v => { try { localStorage.setItem(PASS_KEY, v); } catch (e) {} };
+  let askingPass = null;
+
+  async function callApi(body) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() },
+        body: JSON.stringify(body)
+      });
+      if (r.status === 401) {
+        if (!askingPass) askingPass = Promise.resolve().then(() => {
+          const v = window.prompt('أدخل رمز فهيم السري / Enter your Fahim passcode');
+          if (v) setPass(v.trim());
+          askingPass = null;
+          return !!v;
+        });
+        if (!(await askingPass)) throw { code: 'not_granted' };
+        continue;
+      }
+      if (r.status === 429) throw { code: 'rate_limited' };
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+      return j;
+    }
+    throw { code: 'not_granted' };
+  }
+
+  // sample(promptOrMessages, {tools, modelTier, onText}) -> {text}
+  async function sample(input, opts) {
+    opts = opts || {};
+    const messages = typeof input === 'string'
+      ? [{ role: 'user', content: input }]
+      : (Array.isArray(input) ? input : [input]).map(m => ({ role: m.role || 'user', content: m.content }));
+    const local = (opts.tools || []).filter(t => t && t.name && t.name !== 'web_search');
+    const byName = new Map(local.map(t => [t.name, t]));
+    const toolDefs = local.map(t => ({
+      name: t.name,
+      description: String(t.description || '').slice(0, 1024),
+      input_schema: t.inputSchema && t.inputSchema.type ? t.inputSchema : { type: 'object', properties: {} }
+    }));
+    let text = '';
+    for (let step = 0; step < 12; step++) {
+      const res = await callApi({ messages, tools: toolDefs, tier: opts.modelTier || 'default' });
+      const content = Array.isArray(res.content) ? res.content : [];
+      messages.push({ role: 'assistant', content });
+      const t = content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+      if (t) text = t;
+      if (res.stop_reason === 'pause_turn') continue;
+      if (res.stop_reason !== 'tool_use') break;
+      const uses = content.filter(b => b.type === 'tool_use');
+      if (!uses.length) break;
+      const results = await Promise.all(uses.map(async u => {
+        const tool = byName.get(u.name);
+        if (!tool) return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: 'Unknown tool' };
+        try {
+          const out = await tool.execute(u.input || {});
+          return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out === undefined ? { ok: true } : out).slice(0, 30000) };
+        } catch (e) {
+          return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: String((e && e.message) || e || 'error') };
+        }
+      }));
+      messages.push({ role: 'user', content: results });
+    }
+    if (opts.onText) try { opts.onText({ text }); } catch (e) {}
+    return { text };
+  }
+
+  // Browser speech recognition, shaped like the artifact "dictation" capability.
+  function makeDictation() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    let lang = 'ar-SA';
+    try { if (localStorage.getItem('fahim-lang') === 'en') lang = 'en-US'; } catch (e) {}
+    const hp = [], hf = [], hs = [];
+    let rec = null, stopReq = false;
+    const emit = (arr, v) => arr.forEach(f => { try { f(v); } catch (e) {} });
+    return {
+      onPartial: f => hp.push(f),
+      onFinal: f => hf.push(f),
+      onState: f => hs.push(f),
+      start() {
+        return new Promise((resolve, reject) => {
+          if (rec) { resolve(); return; }
+          stopReq = false;
+          const r = new SR();
+          rec = r;
+          r.lang = lang; r.continuous = true; r.interimResults = true;
+          let started = false;
+          r.onstart = () => { started = true; emit(hs, { state: 'listening' }); resolve(); };
+          r.onresult = ev => {
+            let interim = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const res = ev.results[i];
+              if (res.isFinal) emit(hf, { text: res[0].transcript.trim() });
+              else interim += res[0].transcript;
+            }
+            if (interim) emit(hp, { text: interim.trim() });
+          };
+          r.onerror = ev => {
+            const c = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'not_granted' : ev.error;
+            if (!started) { rec = null; reject({ code: c }); }
+          };
+          r.onend = () => {
+            const was = rec === r; rec = null;
+            if (started && was) emit(hs, { state: 'idle', reason: stopReq ? 'stopped' : (document.hidden ? 'hidden' : 'ended') });
+          };
+          try { r.start(); } catch (e) { rec = null; reject({ code: 'start_failed', message: String(e) }); }
+        });
+      },
+      stop() { stopReq = true; if (rec) try { rec.stop(); } catch (e) {} return Promise.resolve(); }
+    };
+  }
+
+  window.claude = {
+    use(name) {
+      if (name === 'sample') return Promise.resolve(sample);
+      if (name === 'dictation') return Promise.resolve(makeDictation());
+      // db, mcp (Gmail, Calendar, weather), tts and desktop are Claude-only:
+      // the app falls back to on-device storage and the browser's voice.
+      return Promise.reject({ code: 'not_available' });
+    }
+  };
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+})();

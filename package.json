@@ -1,0 +1,8 @@
+{
+  "name": "fahim",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0"
+  }
+}
