@@ -420,6 +420,109 @@
       stop() { if (on) finish(); return Promise.resolve(); }
     };
   }
+  // Shared storage (/api/db): the phone and the computer read and write the same data.
+  // Pulls every few seconds while the app is open, so a task added on one shows up on the other.
+  const DB_COLS = ['tasks', 'appts', 'mem', 'notes', 'mail', 'wx'];
+  function makeDb() {
+    const subs = {};
+    let rev = '', data = null, gen = 0, pending = 0, started = false;
+    const snap = col => ({ metadata: { fromCache: false }, docs: (data[col] || []).map(d => ({ id: d.id, data: () => Object.assign({}, d) })) });
+    const fire = () => { for (const col in subs) subs[col].forEach(s => { try { s.cb(snap(col)); } catch (e) {} }); };
+    async function send(ops) {
+      pending++; gen++;
+      for (const o of ops) {
+        if (!data) break;
+        const arr = (data[o.col] = (data[o.col] || []).filter(x => x.id !== o.id));
+        if (o.op === 'set') arr.push(Object.assign({}, o.doc, { id: o.id }));
+      }
+      try {
+        const before = rev;
+        const r = await postJson('/api/db', { ops });
+        if (before !== '' && String(+before + 1) === String(r.rev)) { rev = String(r.rev); if (pending === 1) fire(); } else rev = '';
+      } finally { pending--; setTimeout(pull, 300); }
+    }
+    // First run with an empty server: upload what this device already has, so nothing is lost.
+    async function seedIfEmpty() {
+      if (DB_COLS.some(c => c !== 'wx' && (data[c] || []).length)) return false;
+      let local = null; try { local = JSON.parse(localStorage.getItem('sec-cache') || 'null'); } catch (e) {}
+      if (!local) return false;
+      const ops = [];
+      for (const c of DB_COLS) for (const d of (Array.isArray(local[c]) ? local[c] : [])) if (d && d.id) ops.push({ op: 'set', col: c, id: String(d.id), doc: d });
+      if (!ops.length) return false;
+      for (let i = 0; i < ops.length; i += 200) await send(ops.slice(i, i + 200));
+      return true;
+    }
+    async function pull() {
+      if (pending || (document.hidden && data)) return;
+      const my = gen;
+      try {
+        const j = await postJsonGet('/api/db?rev=' + encodeURIComponent(rev));
+        if (my !== gen || pending) return;
+        if (j.data) {
+          const first = data === null;
+          data = j.data; rev = String(j.rev);
+          if (first && await seedIfEmpty()) return;
+          fire();
+        }
+      } catch (e) {
+        if (data === null) for (const col in subs) subs[col].forEach(s => { try { s.err && s.err(e); } catch (x) {} });
+      }
+    }
+    function start() {
+      if (started) return; started = true;
+      pull();
+      setInterval(pull, 5000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+      window.addEventListener('focus', pull);
+    }
+    return {
+      collection(col) {
+        return {
+          onSnapshot(cb, err) {
+            (subs[col] = subs[col] || []).push({ cb, err });
+            if (data) setTimeout(() => cb(snap(col)), 0);
+            start();
+            return () => { subs[col] = (subs[col] || []).filter(s => s.cb !== cb); };
+          },
+          doc(id) {
+            id = String(id);
+            return {
+              set: obj => send([{ op: 'set', col, id, doc: obj }]),
+              delete: () => send([{ op: 'del', col, id }])
+            };
+          }
+        };
+      },
+      _import: send
+    };
+  }
+  let dbP = null;
+  function getDb() {
+    if (!dbP) dbP = fetch('/api/db?probe=1').then(r => r.json()).then(j => j.configured ? makeDb() : null).catch(() => null);
+    return dbP;
+  }
+  // One-time import: open the app with #import and pick the JSON file exported from the Claude version.
+  if (location.hash === '#import') {
+    window.addEventListener('load', () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+      const b = document.createElement('button'); b.textContent = 'استيراد بيانات فهيم (ملف JSON)';
+      b.setAttribute('style', 'position:fixed;z-index:99;top:12px;left:50%;transform:translateX(-50%);padding:14px 22px;border-radius:999px;border:0;background:#116B63;color:#fff;font:16px sans-serif');
+      b.onclick = () => inp.click();
+      inp.onchange = async () => {
+        try {
+          const j = JSON.parse(await inp.files[0].text());
+          const db = await getDb(); if (!db) throw new Error('storage not set up');
+          const ops = [];
+          for (const c of DB_COLS) for (const d of (Array.isArray(j[c]) ? j[c] : [])) if (d && d.id) ops.push({ op: 'set', col: c, id: String(d.id), doc: d });
+          for (let i = 0; i < ops.length; i += 100) await db._import(ops.slice(i, i + 100));
+          b.textContent = 'تم استيراد ' + ops.length + ' عنصر ✓';
+          setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 1500);
+        } catch (e) { b.textContent = 'ما قدرت أستورد: ' + ((e && e.message) || e); }
+      };
+      document.body.appendChild(b);
+    });
+  }
+
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function getDictation() {
     const native = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -433,7 +536,8 @@
       if (name === 'sample') return Promise.resolve(sample);
       if (name === 'dictation') return getDictation();
       if (name === 'tts') return getTTS();
-      // db, mcp (Gmail, Calendar, weather), tts and desktop are Claude-only:
+      if (name === 'db') return getDb();
+      // mcp (Gmail, Calendar, weather) and desktop are Claude-only:
       // the app falls back to on-device storage and the browser's voice.
       return Promise.reject({ code: 'not_available' });
     }
