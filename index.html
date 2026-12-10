@@ -1328,7 +1328,7 @@ async function ask(text){
   if(voiceOn&&(tts||desk||ss)){await speak(reply)}
  }catch(e){
   const c=e&&e.code;
-  b.textContent=c==='rate_limited'?'طلبات كثيرة، جرب بعد شوي.':c==='not_granted'?'ما عندي إذن أستخدم الذكاء الاصطناعي هنا.':'صار خطأ، جرب مرة ثانية.';
+  b.textContent=c==='rate_limited'?'طلبات كثيرة، جرب بعد شوي.':c==='not_granted'?'ما عندي إذن أستخدم الذكاء الاصطناعي هنا.':'صار خطأ، جرب مرة ثانية.'+(e&&e.message?'\n('+e.message+')':'');
   if(c==='not_granted')sample=null;
  }
  busy=false;setState('idle');

@@ -17,6 +17,9 @@ export default async function handler(req, res) {
   if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
   if (!process.env.ANTHROPIC_API_KEY) { res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set in Vercel', code: 'not_configured' }); return; }
 
+  if (!/^sk-ant-api/.test(process.env.ANTHROPIC_API_KEY.trim())) {
+    res.status(500).json({ error: 'ANTHROPIC_API_KEY in Vercel is not an API key (it must start with sk-ant-api). Create one at console.anthropic.com → API Keys.', code: 'bad_key' }); return;
+  }
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (!messages.length) { res.status(400).json({ error: 'no messages' }); return; }
@@ -44,8 +47,8 @@ export default async function handler(req, res) {
     res.status(200).json({ content: msg.content, stop_reason: msg.stop_reason });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) { res.status(429).json({ error: 'rate limited', code: 'rate_limited' }); return; }
-    if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'Invalid ANTHROPIC_API_KEY', code: 'bad_key' }); return; }
-    if (err instanceof Anthropic.APIError) { res.status(502).json({ error: err.message, code: 'api_error' }); return; }
+    if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'The API key was rejected by Anthropic (invalid or revoked).', code: 'bad_key' }); return; }
+    if (err instanceof Anthropic.APIError) { res.status(502).json({ error: 'Anthropic API error ' + err.status + ': ' + err.message, code: 'api_error' }); return; }
     res.status(500).json({ error: String(err && err.message || err), code: 'server_error' });
   }
 }
