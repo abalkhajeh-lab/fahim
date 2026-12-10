@@ -1420,7 +1420,7 @@ async function ask(text){
   if(voiceOn&&(tts||desk||ss)){await speak(reply)}
  }catch(e){
   const c=e&&e.code;
-  b.textContent=c==='rate_limited'?'طلبات كثيرة، جرب بعد شوي.':c==='not_granted'?'ما عندي إذن أستخدم الذكاء الاصطناعي هنا.':'صار خطأ، جرب مرة ثانية.'+(e&&e.message?'\n('+e.message+')':'');
+  b.textContent=c==='no_credit'?L('رصيد Claude API خلص، فما أقدر أرد الحين. اشحن الرصيد من console.anthropic.com ← Billing وبرجع أشتغل على طول.','Claude API credits ran out. Add credits at console.anthropic.com → Billing and I’ll work again right away.'):c==='rate_limited'?'طلبات كثيرة، جرب بعد شوي.':c==='not_granted'?'ما عندي إذن أستخدم الذكاء الاصطناعي هنا.':'صار خطأ، جرب مرة ثانية.'+(e&&e.message?'\n('+e.message+')':'');
   if(c==='not_granted')sample=null;
  }
  busy=false;setState('idle');

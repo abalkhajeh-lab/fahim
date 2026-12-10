@@ -52,6 +52,10 @@ export default async function handler(req, res) {
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) { res.status(429).json({ error: 'rate limited', code: 'rate_limited' }); return; }
     if (err instanceof Anthropic.AuthenticationError) { res.status(500).json({ error: 'Anthropic rejected the API key ' + keyHint() + '. Check that it was copied in full and is not expired or disabled in the Claude Console.', code: 'bad_key' }); return; }
+    if (err instanceof Anthropic.APIError && /credit balance/i.test(String(err.message))) {
+      console.error('Anthropic: out of credits', err.message);
+      res.status(402).json({ error: 'Anthropic API credits ran out', code: 'no_credit' }); return;
+    }
     if (err instanceof Anthropic.APIError) { res.status(502).json({ error: 'Anthropic API error ' + err.status + ': ' + err.message + ' ' + keyHint(), code: 'api_error' }); return; }
     res.status(500).json({ error: String(err && err.message || err), code: 'server_error' });
   }
