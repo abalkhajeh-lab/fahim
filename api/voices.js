@@ -1,8 +1,8 @@
 // Lists the voices in your ElevenLabs account for Fahim's voice picker.
 // Env: ELEVENLABS_API_KEY, APP_PASSCODE
+import { requireAuth } from './_lib/auth.js';
 export default async function handler(req, res) {
-  const pass = process.env.APP_PASSCODE;
-  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   const key = (process.env.ELEVENLABS_API_KEY || '').trim();
   const azure = !!((process.env.AZURE_SPEECH_KEY || '').trim() && (process.env.AZURE_SPEECH_REGION || '').trim());
   if (!key) { res.status(200).json({ eleven: false, azure, voices: [] }); return; }

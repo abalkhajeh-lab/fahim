@@ -5,11 +5,12 @@
 //
 // Called by: Vercel Cron (vercel.json) and the GitHub Actions workflow (hourly), with
 //   Authorization: Bearer <CRON_SECRET>
-// or by hand from the app with the passcode: POST /api/agent?force=1 (runs even if nothing is due).
+// or by hand: POST /api/agent?force=1 with the same Authorization header (runs even if nothing is due).
 // Env: CRON_SECRET, plus what chat, storage and push already need. Optional FAHIM_TZ (default Asia/Dubai),
 // FAHIM_CITY (default Al Ain, for the morning weather).
 import { KEY, runAgent } from './_lib/claude.js';
-import { P, redis, readAll, putDocs, newId, storeConfigured } from './_lib/store.js';
+import { P, redis, readAll, putDocs, newId, storeConfigured, seal, unseal } from './_lib/store.js';
+import { getSession, safeEqual } from './_lib/auth.js';
 import { pushAll, pushConfigured } from './_lib/push.js';
 
 const TZ = (process.env.FAHIM_TZ || 'Asia/Dubai').trim();
@@ -29,11 +30,11 @@ const t12 = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return 
 const toMins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 const okDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
-function authorized(req) {
+async function authorized(req) {
   const cron = (process.env.CRON_SECRET || '').trim();
-  if (cron && req.headers.authorization === 'Bearer ' + cron) return true;
-  const pass = process.env.APP_PASSCODE;
-  return !!(pass && req.headers['x-fahim-pass'] === pass);
+  if (cron && typeof req.headers.authorization === 'string' && safeEqual(req.headers.authorization, 'Bearer ' + cron)) return true;
+  // Or a signed-in app session (no passcode in headers any more).
+  return !!(await getSession(req).catch(() => null));
 }
 
 // What needs attention right now. Cheap and deterministic, so Claude is only called when it matters.
@@ -77,7 +78,7 @@ const SYSTEM =
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (!authorized(req)) { res.status(401).json({ error: 'unauthorized' }); return; }
+  if (!(await authorized(req))) { res.status(401).json({ error: 'unauthorized' }); return; }
   if (!KEY || !storeConfigured()) { res.status(503).json({ error: 'needs ANTHROPIC_API_KEY, storage and APP_PASSCODE', code: 'not_configured' }); return; }
   const force = String(req.query.force || '') === '1';
   if (!pushConfigured() && !force) { res.status(200).json({ skipped: 'push not set up (VAPID keys)' }); return; }
@@ -91,8 +92,8 @@ export default async function handler(req, res) {
     const sentKey = P + 'agent:sent:' + now.date;
     const [data, [sentRaw]] = await Promise.all([readAll(['tasks', 'appts', 'mem']), redis([['HGETALL', sentKey]])]);
     const sent = {};
-    if (Array.isArray(sentRaw)) for (let i = 0; i < sentRaw.length; i += 2) sent[sentRaw[i]] = sentRaw[i + 1];
-    else if (sentRaw && typeof sentRaw === 'object') Object.assign(sent, sentRaw);
+    if (Array.isArray(sentRaw)) for (let i = 0; i < sentRaw.length; i += 2) sent[sentRaw[i]] = unseal(sentRaw[i + 1]) || '(sent)';
+    else if (sentRaw && typeof sentRaw === 'object') for (const k in sentRaw) sent[k] = unseal(sentRaw[k]) || '(sent)';
 
     let triggers = dueTriggers(now, data, sent);
     if (!triggers.length && force) triggers = [{ key: 'manual-' + now.mins, why: 'تشغيل يدوي من المستخدم: لخص له وضعه الحين' }];
@@ -111,7 +112,7 @@ export default async function handler(req, res) {
           if (++notes > 4) return { error: 'وصلت الحد' };
           const delivered = await pushAll({ title, body });
           sent[key] = String(body).slice(0, 300);
-          await redis([['HSET', sentKey, key, sent[key]], ['EXPIRE', sentKey, String(3 * 86400)]]);
+          await redis([['HSET', sentKey, key, seal(sent[key])], ['EXPIRE', sentKey, String(3 * 86400)]]);
           return { ok: true, devices: delivered };
         }
       },
@@ -142,7 +143,7 @@ export default async function handler(req, res) {
     const skipped = triggers.filter(x => !sent[x.key]).map(x => x.key);
     if (skipped.length) await redis([['HSET', sentKey, ...skipped.flatMap(k => [k, '(skipped)'])], ['EXPIRE', sentKey, String(3 * 86400)]]).catch(() => {});
     const log = { at: new Date().toISOString(), local: now, triggers: triggers.map(x => x.key), summary: out.text.slice(0, 500), calls: out.calls };
-    await redis([['LPUSH', P + 'agent:log', JSON.stringify(log)], ['LTRIM', P + 'agent:log', '0', '49']]).catch(() => {});
+    await redis([['LPUSH', P + 'agent:log', seal(JSON.stringify(log))], ['LTRIM', P + 'agent:log', '0', '49']]).catch(() => {});
     res.status(200).json(log);
   } catch (e) {
     console.error('agent', e && e.message);

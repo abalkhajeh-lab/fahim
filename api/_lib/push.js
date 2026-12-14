@@ -2,7 +2,7 @@
 // Env: VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (make them once with: npx web-push generate-vapid-keys).
 // Optional VAPID_SUBJECT (mailto: or https: address of the app owner).
 import { sendNotification } from 'web-push';
-import { P, redis } from './store.js';
+import { P, redis, seal, unseal } from './store.js';
 
 const PUB = () => (process.env.VAPID_PUBLIC_KEY || '').trim();
 const PRIV = () => (process.env.VAPID_PRIVATE_KEY || '').trim();
@@ -18,8 +18,13 @@ const subKey = endpoint => {
 export async function saveSubscription(sub) {
   if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys) throw new Error('bad subscription');
   const clean = { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh || ''), auth: String(sub.keys.auth || '') } };
-  await redis([['HSET', P + 'push', subKey(sub.endpoint), JSON.stringify(clean)]]);
+  await redis([['HSET', P + 'push', subKey(sub.endpoint), seal(JSON.stringify(clean))]]);
 }
+
+export async function removeSubscription(endpoint) {
+  if (typeof endpoint === 'string' && endpoint) await redis([['HDEL', P + 'push', subKey(endpoint)]]);
+}
+export const removeAllSubscriptions = () => redis([['DEL', P + 'push']]);
 
 // Sends to every phone/computer that turned notifications on. Returns how many got it.
 export async function pushAll({ title, body, url = '/' }) {
@@ -32,7 +37,7 @@ export async function pushAll({ title, body, url = '/' }) {
   const payload = JSON.stringify({ title: String(title || 'فهيم').slice(0, 80), body: String(body || '').slice(0, 400), url });
   let sent = 0;
   for (const s of subs || []) {
-    let sub; try { sub = JSON.parse(s); } catch (e) { continue; }
+    let sub; try { sub = JSON.parse(unseal(s)); } catch (e) { continue; }
     try { await sendNotification(sub, payload, opts); sent++; }
     catch (e) {
       // 404/410: the phone dropped this subscription, forget it.

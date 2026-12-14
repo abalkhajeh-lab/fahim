@@ -1,11 +1,11 @@
 // Song recognition (like Shazam) through AudD: https://docs.audd.io/
 // Env: AUDD_API_TOKEN (from dashboard.audd.io), APP_PASSCODE (same as chat)
+import { requireAuth } from './_lib/auth.js';
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
-  const pass = process.env.APP_PASSCODE;
-  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   const token = (process.env.AUDD_API_TOKEN || '').trim();
   if (!token) { res.status(500).json({ error: 'AUDD_API_TOKEN is not set in Vercel', code: 'not_configured' }); return; }
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});

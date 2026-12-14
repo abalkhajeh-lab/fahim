@@ -1,13 +1,13 @@
 // Speech to text for the phone (iPhone home-screen apps can't use the browser's speech recognition).
 // Uses ElevenLabs Scribe with the same ELEVENLABS_API_KEY. Env: APP_PASSCODE, optional ELEVENLABS_STT_MODEL.
+import { requireAuth } from './_lib/auth.js';
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
 export default async function handler(req, res) {
   const xi = (process.env.ELEVENLABS_API_KEY || '').trim();
   if (req.method === 'GET') { res.status(200).json({ configured: !!xi }); return; }
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
-  const pass = process.env.APP_PASSCODE;
-  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   if (!xi) { res.status(500).json({ error: 'ELEVENLABS_API_KEY is not set in Vercel', code: 'not_configured' }); return; }
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   if (!body.audio) { res.status(400).json({ error: 'no audio' }); return; }
