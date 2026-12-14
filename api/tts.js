@@ -1,6 +1,7 @@
 // Fahim's voice: an ElevenLabs voice you pick (ELEVENLABS_API_KEY), or the Emirati Azure voice Hamdan.
 // Env: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION (e.g. uaenorth), optional AZURE_VOICE (default ar-AE-HamdanNeural), APP_PASSCODE
 // Default ElevenLabs voice: ELEVENLABS_DEFAULT_VOICE (an id), else the first voice in the account named like "Khalifa".
+import { requireAuth } from './_lib/auth.js';
 let defaultVoiceId = null;
 async function resolveDefault(xi) {
   if (process.env.ELEVENLABS_DEFAULT_VOICE) return process.env.ELEVENLABS_DEFAULT_VOICE.trim();
@@ -27,8 +28,7 @@ export default async function handler(req, res) {
   const xi = (process.env.ELEVENLABS_API_KEY || '').trim();
   if (req.method === 'GET') { res.status(200).json({ configured: !!(key && region) || !!xi, azure: !!(key && region), eleven: !!xi, voice }); return; }
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
-  const pass = process.env.APP_PASSCODE;
-  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   const body0 = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   let vid = String(body0.voice_id || '').replace(/[^A-Za-z0-9]/g, '');
   if (vid === 'default' && xi) {

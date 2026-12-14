@@ -1,68 +1,113 @@
 // Fahim standalone runtime: replaces the Claude artifact runtime (window.claude.use)
 // with a small Vercel backend (/api/chat) and the browser's own speech features.
 (function () {
-  const PASS_KEY = 'fahim-pass';
-  const getPass = () => { try { return localStorage.getItem(PASS_KEY) || ''; } catch (e) { return ''; } };
-  const setPass = v => { try { localStorage.setItem(PASS_KEY, v); } catch (e) {} };
-  let askingPass = null;
+  // ---- Sign-in gate ----
+  // Nothing of the app shows until the server confirms a signed-in session (an HttpOnly cookie that
+  // page scripts can't read). The passcode itself is never stored on the device.
+  try { localStorage.removeItem('fahim-pass'); } catch (e) {} // older versions kept the passcode here
+  const isEn = () => { try { return localStorage.getItem('fahim-lang') === 'en'; } catch (e) { return false; } };
+  const T = (ar, en) => (isEn() ? en : ar);
+  document.documentElement.classList.add('fahim-locked');
+  const lockCss = document.createElement('style');
+  lockCss.textContent = 'html.fahim-locked body>*:not(#fahim-login){display:none!important}'
+    + '#fahim-login{position:fixed;inset:0;z-index:100;background:#F4EFE6;display:grid;place-items:center;padding:24px;font:16px/1.5 \'IBM Plex Sans Arabic\',system-ui,sans-serif;color:#1B2624}'
+    + '#fahim-login form,.fh-sheet>div{background:#fff;border-radius:24px;padding:24px;max-width:360px;width:100%;display:grid;gap:12px;text-align:center;box-shadow:0 10px 40px rgba(27,38,36,.12)}'
+    + '#fahim-login input,.fh-sheet input{font-size:18px;padding:12px 16px;border-radius:999px;border:1.5px solid #E6E0D6;text-align:center;width:100%;box-sizing:border-box}'
+    + '.fh-btn{min-height:48px;border:0;border-radius:999px;background:#0E6B66;color:#fff;font-weight:600;font-size:16px;padding:0 18px;cursor:pointer}'
+    + '.fh-btn.ghost{background:transparent;color:#0E6B66;border:1.5px solid #0E6B66}.fh-btn.red{background:#B3261E}'
+    + '.fh-msg{color:#B3261E;font-size:14px;min-height:1.2em}.fh-note{color:#5B6764;font-size:13px}'
+    + '.fh-sheet{position:fixed;inset:0;z-index:99;background:rgba(27,38,36,.45);display:grid;place-items:center;padding:20px;font:15px/1.5 \'IBM Plex Sans Arabic\',system-ui,sans-serif;color:#1B2624}'
+    + '.fh-sheet>div{max-height:90vh;overflow:auto;text-align:start}.fh-sheet h3{margin:4px 0;font-size:18px}.fh-sheet ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}'
+    + '.fh-sheet li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid #E6E0D6;border-radius:14px}.fh-sheet code{direction:ltr;display:block;text-align:center;font-size:15px;word-break:break-all;background:#F4EFE6;border-radius:12px;padding:8px}';
+  document.head.appendChild(lockCss);
 
+  // Wipes what this device keeps of your data (on sign-out, or when the session ended elsewhere).
+  function wipeLocal() {
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('sec-')) localStorage.removeItem(k); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+  }
 
-  // In-page passcode box (window.prompt is unreliable in iPhone home-screen apps).
-  function askPass() {
-    return new Promise(resolve => {
+  let unlock;
+  const authP = new Promise(r => { unlock = r; }); // resolves once signed in; every API call waits for it
+  let authInfo = null;
+  const whenReady = fn => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn) : fn());
+
+  function showLogin(state) {
+    whenReady(() => {
+      document.documentElement.classList.add('fahim-locked');
+      if (document.getElementById('fahim-login')) return;
       const wrap = document.createElement('div');
-      wrap.setAttribute('style', 'position:fixed;inset:0;z-index:99;background:rgba(27,38,36,.45);display:grid;place-items:center;padding:20px');
-      wrap.innerHTML = '<form style="background:#fff;border-radius:24px;padding:22px;max-width:340px;width:100%;display:grid;gap:12px;font:16px/1.5 \'IBM Plex Sans Arabic\',sans-serif;text-align:center">'
-        + '<b style="font-size:18px">رمز فهيم السري</b><span style="color:#5B6764;font-size:14px">Enter your Fahim passcode</span>'
-        + '<input type="password" autocomplete="current-password" style="font-size:18px;padding:12px 16px;border-radius:999px;border:1.5px solid #E6E0D6;text-align:center">'
-        + '<button style="min-height:48px;border:0;border-radius:999px;background:#0E6B66;color:#fff;font-weight:600;font-size:16px">دخول / OK</button>'
-        + '<button type="button" data-x style="border:0;background:none;color:#5B6764">إلغاء / Cancel</button></form>';
+      wrap.id = 'fahim-login';
+      wrap.innerHTML = '<form autocomplete="on">'
+        + '<div style="font-size:40px">🔒</div>'
+        + '<b style="font-size:20px">' + T('تسجيل الدخول إلى فهيم', 'Sign in to Fahim') + '</b>'
+        + '<input type="text" name="username" autocomplete="username" value="Fahim" hidden>'
+        + '<input type="password" name="password" autocomplete="current-password" placeholder="' + T('الرمز السري', 'Passcode') + '" required>'
+        + '<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="' + T('الرمز من تطبيق المصادقة', 'Code from your authenticator') + '" hidden>'
+        + '<div class="fh-msg"></div>'
+        + '<button class="fh-btn">' + T('دخول', 'Sign in') + '</button>'
+        + '<div class="fh-note">' + T('الاتصال مشفّر، والرمز ما ينحفظ في الجهاز.', 'The connection is encrypted, and the passcode is not stored on this device.') + '</div>'
+        + '</form>';
       document.body.appendChild(wrap);
-      const inp = wrap.querySelector('input');
-      const done = v => { wrap.remove(); resolve(v); };
-      wrap.querySelector('form').onsubmit = e => { e.preventDefault(); done(inp.value.trim()); };
-      wrap.querySelector('[data-x]').onclick = () => done('');
-      setTimeout(() => inp.focus(), 50);
+      const f = wrap.querySelector('form'), pass = f.password, code = f.code, msg = wrap.querySelector('.fh-msg'), btn = f.querySelector('button');
+      if (state === 'not_configured') {
+        msg.textContent = T('فهيم مقفل: لازم تضيف APP_PASSCODE في Vercel وتسوي Redeploy.', 'Fahim is locked: add APP_PASSCODE in Vercel and redeploy.');
+        btn.disabled = true; pass.disabled = true;
+      } else if (state === 'expired') msg.textContent = T('انتهت الجلسة، سجّل دخول من جديد.', 'Your session ended, please sign in again.');
+      else if (state === 'offline') msg.textContent = T('ما فيه اتصال. تأكد من النت وجرب.', 'No connection. Check the internet and try again.');
+      setTimeout(() => pass.focus(), 60);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        btn.disabled = true; msg.textContent = '';
+        try {
+          const r = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login', passcode: pass.value, code: code.value.trim() || undefined }) });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok) { pass.value = ''; location.reload(); return; }
+          if (j.code === 'need_2fa') { code.hidden = false; code.focus(); msg.textContent = T('اكتب الرمز من تطبيق المصادقة.', 'Enter the code from your authenticator app.'); }
+          else if (j.code === 'locked') msg.textContent = T('محاولات كثيرة. جرب بعد ' + j.minutes + ' دقيقة.', 'Too many tries. Try again in ' + j.minutes + ' minutes.');
+          else if (j.code === 'wrong_code') { code.value = ''; msg.textContent = T('رمز المصادقة غلط أو مستخدم.', 'That code is wrong or already used.'); }
+          else if (j.code === 'auth_not_configured') msg.textContent = T('لازم تضيف APP_PASSCODE في Vercel.', 'Add APP_PASSCODE in Vercel.');
+          else { pass.value = ''; msg.textContent = T('الرمز غلط.', 'Wrong passcode.'); }
+        } catch (err) { msg.textContent = T('ما فيه اتصال.', 'No connection.'); }
+        btn.disabled = false;
+      };
     });
   }
 
+  function relogin() {
+    wipeLocal();
+    showLogin('expired');
+    return new Promise(() => {}); // the page reloads after signing in
+  }
+
+  fetch('/api/auth', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    authInfo = j;
+    if (j.authed) { whenReady(() => document.documentElement.classList.remove('fahim-locked')); unlock(); }
+    else { if (!j.configured) showLogin('not_configured'); else { wipeLocal(); showLogin(); } }
+  }).catch(() => showLogin('offline'));
+
+  // Every call to Fahim's server goes through here: waits for sign-in, sends the session cookie,
+  // and brings back the sign-in screen if the session ended (signed out elsewhere, or expired).
+  async function api(url, opts) {
+    await authP;
+    const r = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
+    if (r.status === 401) await relogin();
+    return r;
+  }
+
   async function callApi(body) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() },
-        body: JSON.stringify(body)
-      });
-      if (r.status === 401) {
-        if (!askingPass) askingPass = askPass().then(v => {
-          if (v) setPass(v);
-          askingPass = null;
-          return !!v;
-        });
-        if (!(await askingPass)) throw { code: 'not_granted' };
-        continue;
-      }
-      if (r.status === 429) throw { code: 'rate_limited' };
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
-      return j;
-    }
-    throw { code: 'not_granted' };
+    const r = await api('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (r.status === 429) throw { code: 'rate_limited' };
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+    return j;
   }
 
   async function postJson(url, body) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify(body) });
-      if (r.status === 401) {
-        if (!askingPass) askingPass = askPass().then(v => { if (v) setPass(v); askingPass = null; return !!v; });
-        if (!(await askingPass)) throw { code: 'not_granted' };
-        continue;
-      }
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
-      return j;
-    }
-    throw { code: 'not_granted' };
+    const r = await api(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+    return j;
   }
 
   // Listen to the room for a few seconds and identify the song (AudD, via /api/song).
@@ -215,14 +260,14 @@
         tts_quota: ['رصيد ElevenLabs خلص، فأرد كتابة بس.', 'ElevenLabs credits ran out, so I’ll reply in text.'],
         tts_auth: ['مفتاح ElevenLabs مرفوض، تأكد منه في Vercel.', 'The ElevenLabs key was rejected; check it in Vercel.'],
         not_configured: ['ما فيه مفتاح صوت في Vercel.', 'No voice key is set in Vercel.'],
-        passcode: ['أدخل رمز الدخول عشان يشتغل الصوت.', 'Enter the passcode to turn on the voice.'],
+        passcode: ['سجّل دخول عشان يشتغل الصوت.', 'Sign in to turn on the voice.'],
         tts_failed: ['ما قدرت أطلع الصوت، أرد كتابة.', 'Couldn’t play the voice, replying in text.']
       };
       const m = M[code] || M.tts_failed;
       try { window.toast && window.toast(m[en ? 1 : 0]); } catch (e) {}
     }
     async function fetchClip(text, rate) {
-      const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fahim-pass': getPass() }, body: JSON.stringify(Object.assign({ text, rate }, activeVoice && activeVoice.type === 'eleven' ? { voice_id: activeVoice.id } : {})) });
+      const r = await api('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ text, rate }, activeVoice && activeVoice.type === 'eleven' ? { voice_id: activeVoice.id } : {})) });
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
         ttsFail(j.code || (r.status === 401 ? 'passcode' : 'tts_failed'));
@@ -326,18 +371,10 @@
     };
   }
   async function postJsonGet(url) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await fetch(url, { headers: { 'x-fahim-pass': getPass() } });
-      if (r.status === 401) {
-        if (!askingPass) askingPass = askPass().then(v => { if (v) setPass(v); askingPass = null; return !!v; });
-        if (!(await askingPass)) throw { code: 'not_granted' };
-        continue;
-      }
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
-      return j;
-    }
-    throw { code: 'not_granted' };
+    const r = await api(url);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw { code: j.code || 'server_error', message: j.error || ('HTTP ' + r.status) };
+    return j;
   }
   document.addEventListener('DOMContentLoaded', () => {
     const row = document.querySelector('.brief .row'); if (!row) return;
@@ -350,6 +387,98 @@
     row.appendChild(b);
   });
 
+  // This device's push subscription, if alerts are on (getRegistration doesn't wait like .ready does).
+  async function pushSub() {
+    try { const reg = await navigator.serviceWorker.getRegistration(); return reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
+  }
+
+  // ---- 🔒 Security menu: signed-in devices, sign out, two-step verification ----
+  async function openSecurity() {
+    const sheet = document.createElement('div');
+    sheet.className = 'fh-sheet';
+    const box = document.createElement('div');
+    sheet.appendChild(box);
+    sheet.addEventListener('click', e => { if (e.target === sheet) sheet.remove(); });
+    document.body.appendChild(sheet);
+    const esc = s => String(s == null ? '' : s).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmt = t => { try { return new Date(t).toLocaleString(isEn() ? 'en-GB' : 'ar-AE', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return ''; } };
+    async function render(note) {
+      box.innerHTML = '<div class="fh-note">' + T('لحظة…', 'One moment…') + '</div>';
+      let info;
+      try { const r = await api('/api/auth', { cache: 'no-store' }); info = await r.json(); } catch (e) { box.textContent = T('ما قدرت أجيب الإعدادات.', 'Couldn’t load settings.'); return; }
+      const ss = info.sessions || [];
+      box.innerHTML = '<h3>🔒 ' + T('أمان فهيم', 'Fahim security') + '</h3>'
+        + (note ? '<div class="fh-note" style="color:#0E6B66">' + esc(note) + '</div>' : '')
+        + (info.weak ? '<div class="fh-msg">' + T('الرمز السري قصير. خله ١٠ حروف أو أكثر (غيّر APP_PASSCODE في Vercel)، أو فعّل التحقق بخطوتين.', 'Your passcode is short. Use 10+ characters (change APP_PASSCODE in Vercel), or turn on two-step verification.') + '</div>' : '')
+        + '<b>' + T('الأجهزة المسجلة', 'Signed-in devices') + '</b>'
+        + (ss.length ? '<ul>' + ss.map(s => '<li><span>' + esc(s.device || T('جهاز', 'Device')) + (s.current ? ' <b style="color:#0E6B66">(' + T('هذا الجهاز', 'this device') + ')</b>' : '')
+          + '<br><span class="fh-note">' + esc([s.place, fmt(s.created)].filter(Boolean).join(' · ')) + '</span></span>'
+          + (s.current ? '' : '<button class="fh-btn ghost" data-kick="' + esc(s.id) + '" style="min-height:36px">' + T('اطلعه', 'Remove') + '</button>') + '</li>').join('') + '</ul>'
+          : '<div class="fh-note">' + T('القائمة تحتاج التخزين المشترك (Upstash).', 'The list needs shared storage (Upstash).') + '</div>')
+        + '<b>' + T('التحقق بخطوتين', 'Two-step verification') + ': ' + (info.twofa ? T('شغّال ✓', 'on ✓') : T('مطفي', 'off')) + '</b>'
+        + '<div class="fh-note">' + T('مع الرمز السري، يطلب فهيم رمز من ٦ أرقام من تطبيق المصادقة في جوالك، فحتى لو أحد عرف الرمز ما يقدر يدخل.', 'Besides the passcode, Fahim asks for a 6-digit code from an authenticator app on your phone, so a leaked passcode isn’t enough.') + '</div>'
+        + (info.twofaAvailable === false ? '' : info.twofa
+          ? '<button class="fh-btn ghost" data-2fa-off>' + T('أطفي التحقق بخطوتين', 'Turn off two-step verification') + '</button>'
+          : '<button class="fh-btn" data-2fa-on>' + T('فعّل التحقق بخطوتين', 'Turn on two-step verification') + '</button>')
+        + '<button class="fh-btn ghost" data-out>' + T('اطلع من هذا الجهاز', 'Sign out of this device') + '</button>'
+        + '<button class="fh-btn red" data-outall>' + T('اطلع من كل الأجهزة', 'Sign out of all devices') + '</button>'
+        + '<div class="fh-msg" data-msg></div>'
+        + '<button class="fh-btn ghost" data-close style="border:0">' + T('إغلاق', 'Close') + '</button>';
+      const msg = box.querySelector('[data-msg]');
+      box.querySelector('[data-close]').onclick = () => sheet.remove();
+      box.querySelectorAll('[data-kick]').forEach(b => { b.onclick = async () => { await postJson('/api/auth', { action: 'logout-device', id: b.dataset.kick }).catch(() => {}); render(T('طلّعت الجهاز.', 'Device removed.')); }; });
+      box.querySelector('[data-out]').onclick = async () => {
+        const sub = await pushSub();
+        await postJson('/api/auth', { action: 'logout', endpoint: sub ? sub.endpoint : undefined }).catch(() => {});
+        if (sub) await sub.unsubscribe().catch(() => {});
+        wipeLocal(); location.reload();
+      };
+      box.querySelector('[data-outall]').onclick = async () => {
+        if (box.dataset.confirm !== '1') { box.dataset.confirm = '1'; msg.textContent = T('اضغط مرة ثانية للتأكيد: كل الأجهزة بتطلع وتوقف تنبيهاتها.', 'Tap again to confirm: every device is signed out and its alerts stop.'); return; }
+        const sub = await pushSub();
+        await postJson('/api/auth', { action: 'logout-all' }).catch(() => {});
+        if (sub) await sub.unsubscribe().catch(() => {});
+        wipeLocal(); location.reload();
+      };
+      const on = box.querySelector('[data-2fa-on]');
+      if (on) on.onclick = async () => {
+        let s;
+        try { s = await postJson('/api/auth', { action: '2fa-setup' }); } catch (e) { msg.textContent = (e && e.message) || T('ما قدرت.', 'Couldn’t start.'); return; }
+        box.innerHTML = '<h3>' + T('فعّل التحقق بخطوتين', 'Turn on two-step verification') + '</h3>'
+          + '<div class="fh-note">' + T('١) اضغط الزر تحت عشان تضيف فهيم لتطبيق المصادقة (في الآيفون: تطبيق كلمات السر). أو انسخ المفتاح وحطه يدوياً في Google Authenticator أو Microsoft Authenticator.', '1) Tap the button below to add Fahim to your authenticator (on iPhone: the Passwords app), or copy the key into Google or Microsoft Authenticator.') + '</div>'
+          + '<a class="fh-btn" style="display:grid;place-items:center;text-decoration:none" href="' + esc(s.uri) + '">' + T('أضف لتطبيق المصادقة', 'Add to authenticator') + '</a>'
+          + '<code>' + esc(s.secret.replace(/(.{4})/g, '$1 ').trim()) + '</code>'
+          + '<div class="fh-note">' + T('٢) اكتب الرمز اللي يطلع لك (٦ أرقام):', '2) Enter the 6-digit code it shows:') + '</div>'
+          + '<input inputmode="numeric" autocomplete="one-time-code" maxlength="6">'
+          + '<div class="fh-msg" data-msg></div>'
+          + '<button class="fh-btn" data-ok>' + T('تأكيد', 'Confirm') + '</button>'
+          + '<button class="fh-btn ghost" data-back style="border:0">' + T('رجوع', 'Back') + '</button>';
+        const m2 = box.querySelector('[data-msg]'), inp = box.querySelector('input');
+        box.querySelector('[data-back]').onclick = () => render();
+        box.querySelector('[data-ok]').onclick = async () => {
+          try { await postJson('/api/auth', { action: '2fa-enable', code: inp.value.trim() }); render(T('التحقق بخطوتين شغّال. احتفظ بالمفتاح في مكان آمن.', 'Two-step verification is on. Keep the key somewhere safe.')); }
+          catch (e) { m2.textContent = e && e.code === 'expired' ? T('انتهى الوقت، ابدأ من جديد.', 'Took too long, start again.') : T('الرمز غلط، جرب الرمز الجديد.', 'Wrong code, try the next one.'); }
+        };
+      };
+      const off = box.querySelector('[data-2fa-off]');
+      if (off) off.onclick = () => {
+        off.outerHTML = '<input inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="' + T('الرمز من تطبيق المصادقة', 'Code from your authenticator') + '" data-offcode><button class="fh-btn ghost" data-offok>' + T('أطفيه', 'Turn off') + '</button>';
+        box.querySelector('[data-offok]').onclick = async () => {
+          try { await postJson('/api/auth', { action: '2fa-disable', code: box.querySelector('[data-offcode]').value.trim() }); render(T('طفيت التحقق بخطوتين.', 'Two-step verification is off.')); }
+          catch (e) { msg.textContent = T('الرمز غلط.', 'Wrong code.'); }
+        };
+      };
+    }
+    render();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const row = document.querySelector('.brief .row'); if (!row) return;
+    const b = document.createElement('button');
+    b.className = 'pill ghost'; b.type = 'button'; b.id = 'secb';
+    b.textContent = '🔒 ' + T('الأمان', 'Security');
+    b.onclick = () => authP.then(openSecurity);
+    row.appendChild(b);
+  });
 
   // Phone dictation: records with the mic and transcribes on the server (/api/stt).
   // Splits speech at pauses, so chat ends by itself after you stop talking and long lectures keep going.
@@ -375,7 +504,7 @@
         stt_auth: ['مفتاح ElevenLabs مرفوض، تأكد منه في Vercel. وإلين ذاك اكتب لي كتابة.', 'The ElevenLabs key was rejected; check it in Vercel. Meanwhile, type to me.'],
         stt_quota: ['رصيد ElevenLabs خلص، فما أقدر أسمعك الحين. اكتب لي كتابة.', 'ElevenLabs credits ran out, so I can’t hear you now. Type to me instead.'],
         stt_busy: ['خدمة الصوت مشغولة، عيد كلامك بعد شوي.', 'The voice service is busy, say it again in a moment.'],
-        not_granted: ['ما عندي إذن، أدخل رمز الدخول وجرب مرة ثانية.', 'No access, enter the passcode and try again.'],
+        not_granted: ['ما عندي إذن للمايك. اسمح لفهيم يستخدم المايك وجرب مرة ثانية.', 'No microphone access. Allow Fahim to use the mic and try again.'],
         stt_error: ['ما وصلني كلامك، جرب مرة ثانية.', 'I didn’t catch that, try again.']
       };
       const k = M[code] ? code : 'stt_error';

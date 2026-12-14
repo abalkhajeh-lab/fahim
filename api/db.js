@@ -1,7 +1,8 @@
 // Fahim's shared storage, so the phone and the computer see the same tasks, appointments, notes and memories.
 // Uses Upstash Redis (Vercel → Storage → Create → Upstash for Redis). Env, added for you by Vercel:
 // KV_REST_API_URL + KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN). Needs APP_PASSCODE.
-import { COLS, P, redis, readAll, storeConfigured } from './_lib/store.js';
+import { COLS, P, redis, readAll, seal, storeConfigured } from './_lib/store.js';
+import { requireAuth } from './_lib/auth.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
   const configured = storeConfigured();
   if (req.method === 'GET' && req.query.probe) { res.status(200).json({ configured }); return; }
   if (!configured) { res.status(503).json({ error: 'storage not set up', code: 'not_configured' }); return; }
-  if (req.headers['x-fahim-pass'] !== process.env.APP_PASSCODE) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   try {
     if (req.method === 'GET') {
       const known = String(req.query.rev || '');
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
         else if (o.op === 'set' && o.doc && typeof o.doc === 'object') {
           const s = JSON.stringify({ ...o.doc, id });
           if (s.length > 900000) continue;
-          cmds.push(['HSET', P + o.col, id, s]);
+          cmds.push(['HSET', P + o.col, id, seal(s)]);
         }
       }
       if (!cmds.length) { res.status(400).json({ error: 'nothing to save' }); return; }

@@ -2,7 +2,8 @@
 // Env vars (set in Vercel → Project → Settings → Environment Variables):
 //   ANTHROPIC_API_KEY  required
 //   ANTHROPIC_WORKSPACE_ID  only if your key is scoped to the whole organization (wrkspc_...)
-//   APP_PASSCODE       recommended: a code only you know, so strangers can't use your key
+//   APP_PASSCODE       required: the passcode you sign in with (Fahim stays locked without it)
+import { requireAuth } from './_lib/auth.js';
 import { Anthropic, KEY, keyHint, createMessage } from './_lib/claude.js';
 
 const STANDALONE_NOTE =
@@ -13,8 +14,7 @@ const STANDALONE_NOTE =
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
-  const pass = process.env.APP_PASSCODE;
-  if (pass && req.headers['x-fahim-pass'] !== pass) { res.status(401).json({ error: 'passcode required' }); return; }
+  if (!(await requireAuth(req, res))) return;
   if (!KEY) { res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set in Vercel', code: 'not_configured' }); return; }
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
