@@ -66,7 +66,7 @@ Fahim now runs on the server on a schedule, even when the app is closed. Each ru
 Each reminder is sent once. Runs with nothing due don't call Claude, so they cost nothing. Fahim only adds tasks in the background; it never deletes or changes anything.
 
 Setup:
-1. Make notification keys once on any computer: `npx web-push generate-vapid-keys`. In Vercel add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (and optionally `VAPID_SUBJECT`, e.g. `mailto:you@example.com`).
+1. Notification keys are made automatically the first time they're needed and kept (encrypted) in Redis. To use your own instead, add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in Vercel (`npx web-push generate-vapid-keys`). Optional `VAPID_SUBJECT`, e.g. `mailto:you@example.com`.
 2. In Vercel add `CRON_SECRET`: any long random text. Shared storage (above) must already be on.
 3. Redeploy. Open the app from the home screen and tap **🔔 فعّل تنبيهات فهيم** (iPhone shows notifications only for apps added to the home screen).
 4. Hourly runs: Vercel's free plan runs the built-in schedule once a day (about 7 AM). For hourly checks, in GitHub → this repo → **Settings → Secrets and variables → Actions** add `FAHIM_URL` (your Vercel link) and `CRON_SECRET` (same value). The **Fahim agent** workflow then calls Fahim every hour. On Vercel Pro you can instead change the schedule in `vercel.json` to `0 * * * *`.
