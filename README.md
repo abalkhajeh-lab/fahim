@@ -56,6 +56,6 @@ Tasks, appointments, notes and memories are saved on the server, so every device
 The first device to connect uploads what it already had saved. To bring in data from the Claude version, open `<your link>/#import` and pick the exported JSON file.
 
 ## Keeping usage low
-- **Claude API:** Fahim's rules, tools and system note are sent with prompt caching, so every message after the first (within 5 minutes) and every tool step reads them at a tenth of the price. The clock and your data come after the cached part. Normal chats allow up to 3 web searches per message (8 for complex tasks).
+- **Claude API:** Normal chat runs on Claude Sonnet 5.5, complex tasks (fact-check, charts) on Opus 5.5, quick jobs on Haiku 5.5. Fahim's rules, tools and system note are sent with prompt caching, so every message after the first (within 5 minutes) and every tool step reads them at a tenth of the price. The clock and your data come after the cached part. Normal chats allow up to 3 web searches per message (8 for complex tasks).
 - **Sync:** the app checks for changes every 15 seconds while open (and when you come back to it), and only re-downloads the collections that changed, so a weather update doesn't re-download your lecture transcripts.
 - **Voice:** ElevenLabs replies are 64 kbps MP3, and voice input on iPhone records at 32 kbps.

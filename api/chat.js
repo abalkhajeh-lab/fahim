@@ -36,7 +36,8 @@ export default async function handler(req, res) {
 
   const quick = tier === 'quick';
   const params = {
-    model: quick ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    // Haiku for quick jobs, Sonnet for normal chat, Opus only for complex tasks (fact-check, charts...), to keep costs down.
+    model: quick ? 'claude-haiku-5-5' : tier === 'complex' ? 'claude-opus-5-5' : 'claude-sonnet-5-5',
     max_tokens: 16000,
     system: STANDALONE_NOTE,
     messages,
