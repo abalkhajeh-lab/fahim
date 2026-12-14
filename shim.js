@@ -555,7 +555,36 @@
     }
   };
 
+  // Push notifications from the background agent. iPhone needs the app added to the home screen
+  // and a tap on the button (the permission prompt must come from a tap).
+  const b64ToBytes = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  async function setupPush() {
+    const btn = document.getElementById('pushb');
+    if (!btn || !('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return;
+    const cfg = await fetch('/api/push').then(r => r.json()).catch(() => null);
+    if (!cfg || !cfg.configured || !cfg.publicKey) return;
+    const reg = await navigator.serviceWorker.ready;
+    const existing = await reg.pushManager.getSubscription().catch(() => null);
+    // Already on: send the subscription again, in case the server lost it.
+    if (existing && Notification.permission === 'granted') { postJson('/api/push', { subscription: existing.toJSON() }).catch(() => {}); return; }
+    if (Notification.permission === 'denied') return;
+    const en = () => document.documentElement.lang === 'en';
+    btn.textContent = en() ? '🔔 Turn on Fahim alerts' : '🔔 فعّل تنبيهات فهيم';
+    btn.hidden = false;
+    btn.onclick = async () => {
+      try {
+        if (await Notification.requestPermission() !== 'granted') { btn.textContent = en() ? 'Alerts are blocked in settings' : 'التنبيهات مقفلة من الإعدادات'; return; }
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.publicKey) });
+        await postJson('/api/push', { subscription: sub.toJSON() });
+        btn.textContent = en() ? 'Alerts on ✓' : 'التنبيهات شغالة ✓';
+        setTimeout(() => { btn.hidden = true; }, 2500);
+      } catch (e) { btn.textContent = en() ? "Couldn't turn on alerts" : 'ما قدرت أفعّل التنبيهات'; }
+    };
+  }
+
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').then(() => setupPush()).catch(() => {});
+    });
   }
 })();

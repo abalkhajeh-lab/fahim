@@ -1,16 +1,9 @@
-// Fahim backend: a thin proxy to the Claude API so the API key stays on the server.
+// Fahim chat backend: a thin proxy to the Claude API so the API key stays on the server.
 // Env vars (set in Vercel → Project → Settings → Environment Variables):
 //   ANTHROPIC_API_KEY  required
 //   ANTHROPIC_WORKSPACE_ID  only if your key is scoped to the whole organization (wrkspc_...)
 //   APP_PASSCODE       recommended: a code only you know, so strangers can't use your key
-import Anthropic from '@anthropic-ai/sdk';
-
-const RAW_KEY = process.env.ANTHROPIC_API_KEY || '';
-// Tolerate copy-paste mistakes: spaces, line breaks, quotes, or "ANTHROPIC_API_KEY=" pasted into the value.
-const KEY = RAW_KEY.trim().replace(/^ANTHROPIC_API_KEY\s*=\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
-const keyHint = () => '(key in Vercel starts with "' + KEY.slice(0, 10) + '…", ' + KEY.length + ' characters)';
-const WS = (process.env.ANTHROPIC_WORKSPACE_ID || '').trim();
-const client = new Anthropic({ apiKey: KEY || 'missing', ...(WS ? { defaultHeaders: { 'anthropic-workspace-id': WS } } : {}) });
+import { Anthropic, KEY, keyHint, createMessage } from './_lib/claude.js';
 
 const STANDALONE_NOTE =
   'This is the standalone phone version of Fahim. Gmail, Google Calendar and live AccuWeather are not connected here: ' +
@@ -45,9 +38,7 @@ export default async function handler(req, res) {
   if (tools.length) params.tools = tools;
 
   try {
-    const msg = quick
-      ? await client.messages.create(params)
-      : await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    const msg = await createMessage(params, quick);
     res.status(200).json({ content: msg.content, stop_reason: msg.stop_reason });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) { res.status(429).json({ error: 'rate limited', code: 'rate_limited' }); return; }
