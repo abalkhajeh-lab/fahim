@@ -1003,10 +1003,10 @@ function prompt(text){
   emails_today:mailIn(t,t).map(x=>({sms_text:x.cat==='رسالة نصية'?(x.snippet||'').slice(0,200):undefined,thread_id:x.thread_id,sender_ar:x.sender_ar,title_ar:x.title_ar,content_ar:x.gist_ar||undefined,needs_reply:x.needs_reply||undefined,reply_why:x.needs_reply?x.reply_why:undefined,from:x.from.replace(/\s*<[^>]*>$/,''),subject:x.subject.slice(0,90),time:pad(new Date(x.t).getHours())+':'+pad(new Date(x.t).getMinutes()),received_spoken:heardAt(new Date(x.t)),unread:x.unread,category:x.cat})),
   emails_synced:{total:S.mail.length,from:S.mail.length?stamp(new Date(Math.min(...S.mail.map(x=>x.t)))):null,last_check:mailAt?stamp(mailAt):null},
   notes:S.notes.filter(x=>x.summary).sort((a,b)=>b.created-a.created).slice(0,8).map(({id,title,date,summary})=>({id,title,date,summary:summary.slice(0,1200)}))};
- return (EN?`LANGUAGE OVERRIDE (highest priority): the user switched Fahim to English. Reply in the language of the user's current message: if they write or speak English (or mix), reply in natural, friendly, short English and ignore the Gulf-dialect rule below; only if their message is fully in Arabic, reply in Arabic. Translate any Arabic you read in the data (task names, content_ar, reply_why, received_spoken, sender_ar) into English when you talk. Say times like "3:20 PM" with the day (today, yesterday, or the date). Keep following every other rule below (tools, dates, emails, numbers rule, drafts only). Save new tasks and appointments in English.
+ const rules=(EN?`LANGUAGE OVERRIDE (highest priority): the user switched Fahim to English. Reply in the language of the user's current message: if they write or speak English (or mix), reply in natural, friendly, short English and ignore the Gulf-dialect rule below; only if their message is fully in Arabic, reply in Arabic. Translate any Arabic you read in the data (task names, content_ar, reply_why, received_spoken, sender_ar) into English when you talk. Say times like "3:20 PM" with the day (today, yesterday, or the date). Keep following every other rule below (tools, dates, emails, numbers rule, drafts only). Save new tasks and appointments in English.
 
 `:``)+`أنت "فهيم"، سكرتير شخصي خاص لمستخدم واحد كثير المشاغل وكثير النسيان.
-اليوم ${DAYS[n.getDay()]} ${t}، والساعة الآن ${pad(n.getHours())}:${pad(n.getMinutes())} بتوقيته.
+اليوم ${DAYS[n.getDay()]} ${t}، والساعة الآن مكتوبة تحت قبل البيانات.
 
 ${calendarText()}
 
@@ -1049,13 +1049,16 @@ ${calendarText()}
 - إذا رجعت أداة خطأ، قل له السبب باختصار.
 - إذا طلب يشغل مقطع أو أغنية أو أي شي من يوتيوب استخدم play_youtube. إذا رجعت played=true قل شغلته لك، وإلا قل له يضغط زر يوتيوب.
 - لا تقول إنك سجلت شي إلا بعد ما تستدعي الأداة. لا تخترع معلومات.
-- إذا الكلام غير واضح اسأل سؤال واحد قصير.
+- إذا الكلام غير واضح اسأل سؤال واحد قصير.`;
+ // The rules above stay the same all day, so the server caches them (prompt caching) and each message only pays full price for what changes below.
+ const live=`الساعة الآن ${pad(n.getHours())}:${pad(n.getMinutes())} بتوقيت المستخدم.
 
 البيانات الحالية:
 ${JSON.stringify(data)}
 ${hist.length?'\nآخر المحادثة:\n'+hist.map(h=>'المستخدم: '+h.u+'\nأنت: '+h.a).join('\n'):''}
 
 رسالة المستخدم الآن: ${text}`;
+ return[{type:'text',text:rules,cache_control:{type:'ephemeral'}},{type:'text',text:live}];
 }
 
 const NOMAIL='الإيميل غير مربوط هنا. افتح البرنامج من claude.ai وتأكد إن Gmail مربوط من الإعدادات.';

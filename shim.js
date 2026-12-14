@@ -386,7 +386,8 @@
     }
     function newSegment() {
       const m = mime();
-      const r = new MediaRecorder(stream, m ? { mimeType: m } : undefined);
+      // 32 kbps is plenty for speech and keeps each upload to the transcriber small on mobile data.
+      const r = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 32000 }, m ? { mimeType: m } : {}));
       const chunks = []; const hadSpeech = { v: false };
       r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       r.onstop = () => { if (hadSpeech.v && chunks.length) transcribe(new Blob(chunks, { type: r.mimeType || m || 'audio/mp4' })); };
@@ -433,11 +434,12 @@
     };
   }
   // Shared storage (/api/db): the phone and the computer read and write the same data.
-  // Pulls every few seconds while the app is open, so a task added on one shows up on the other.
+  // Pulls every 15 seconds while the app is open (and right away when you come back to it), so a task added
+  // on one shows up on the other. Only collections that changed are downloaded again.
   const DB_COLS = ['tasks', 'appts', 'mem', 'notes', 'mail', 'wx'];
   function makeDb() {
     const subs = {};
-    let rev = '', data = null, gen = 0, pending = 0, started = false;
+    let rev = '', crev = {}, data = null, gen = 0, pending = 0, started = false;
     const snap = col => ({ metadata: { fromCache: false }, docs: (data[col] || []).map(d => ({ id: d.id, data: () => Object.assign({}, d) })) });
     const fire = () => { for (const col in subs) subs[col].forEach(s => { try { s.cb(snap(col)); } catch (e) {} }); };
     async function send(ops) {
@@ -450,7 +452,8 @@
       try {
         const before = rev;
         const r = await postJson('/api/db', { ops });
-        if (before !== '' && String(+before + 1) === String(r.rev)) { rev = String(r.rev); if (pending === 1) fire(); } else rev = '';
+        if (before !== '' && before !== '-1' && String(+before + 1) === String(r.rev)) { rev = String(r.rev); if (r.crev) crev = r.crev; if (pending === 1) fire(); }
+        else rev = '-1'; // someone else saved too: the next pull fetches what changed (only those collections)
       } finally { pending--; setTimeout(pull, 300); }
     }
     // First run with an empty server: upload what this device already has, so nothing is lost.
@@ -468,11 +471,12 @@
       if (pending || (document.hidden && data)) return;
       const my = gen;
       try {
-        const j = await postJsonGet('/api/db?rev=' + encodeURIComponent(rev));
+        const j = await postJsonGet('/api/db?rev=' + encodeURIComponent(rev) + (data && rev ? '&c=' + encodeURIComponent(JSON.stringify(crev)) : ''));
         if (my !== gen || pending) return;
         if (j.data) {
           const first = data === null;
-          data = j.data; rev = String(j.rev);
+          data = j.partial && data ? Object.assign({}, data, j.data) : j.data;
+          rev = String(j.rev); crev = j.crev || {};
           if (first && await seedIfEmpty()) return;
           fire();
         }
@@ -483,7 +487,7 @@
     function start() {
       if (started) return; started = true;
       pull();
-      setInterval(pull, 5000);
+      setInterval(pull, 15000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
       window.addEventListener('focus', pull);
     }

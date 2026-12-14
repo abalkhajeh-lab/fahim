@@ -32,15 +32,19 @@ export default async function handler(req, res) {
     name: String(t.name), description: String(t.description || ''), input_schema: t.input_schema || { type: 'object', properties: {} }
   }));
   const tools = [...userTools];
-  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: tier === 'complex' ? 10 : 5 });
+  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: tier === 'complex' ? 8 : 3 });
 
   const quick = tier === 'quick';
   const params = {
-    model: quick ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    // Haiku for quick jobs, Sonnet for normal chat, Opus only for complex tasks (fact-check, charts...), to keep costs down.
+    model: quick ? 'claude-haiku-5-5' : tier === 'complex' ? 'claude-opus-5-5' : 'claude-sonnet-5-5',
     max_tokens: 16000,
     system: STANDALONE_NOTE,
     messages,
     output_config: { effort: quick ? 'low' : tier === 'complex' ? 'medium' : 'low' },
+    // Prompt caching: the tools, the system note and Fahim's rules repeat on every call, and each tool step
+    // resends the whole conversation. Cached input costs a tenth of the normal price.
+    cache_control: { type: 'ephemeral' },
   };
   if (tools.length) params.tools = tools;
 

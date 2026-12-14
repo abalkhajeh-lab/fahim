@@ -40,7 +40,7 @@ export default async function handler(req, res) {
     const text = String(body0.text || '').slice(0, 2500).trim();
     if (!text) { res.status(400).json({ error: 'no text' }); return; }
     try {
-      const r = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + vid + '?output_format=mp3_44100_128', {
+      const r = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + vid + '?output_format=mp3_44100_64', {
         method: 'POST',
         headers: { 'xi-api-key': xi, 'content-type': 'application/json', accept: 'audio/mpeg' },
         body: JSON.stringify({ text, model_id: (process.env.ELEVENLABS_MODEL || 'eleven_v3').trim() })
