@@ -55,6 +55,24 @@ Tasks, appointments, notes and memories are saved on the server, so every device
 3. On the computer, open the same Vercel link in Edge or Chrome and install it as an app (address bar → Install).
 The first device to connect uploads what it already had saved. To bring in data from the Claude version, open `<your link>/#import` and pick the exported JSON file.
 
+## Fahim works on his own (background agent)
+Fahim now runs on the server on a schedule, even when the app is closed. Each run checks your day and, only when something needs attention, wakes Claude to decide what to tell you and sends a notification to your phone:
+- **Morning (7–11 AM):** your plan for the day, with the weather.
+- **Before an appointment (within 2 hours):** a reminder, and a prep task if the appointment clearly needs one (papers, payment, fasting).
+- **Afternoon:** overdue tasks.
+- **Evening (8–11 PM):** what's coming tomorrow.
+
+Each reminder is sent once. Runs with nothing due don't call Claude, so they cost nothing. Fahim only adds tasks in the background; it never deletes or changes anything.
+
+Setup:
+1. Make notification keys once on any computer: `npx web-push generate-vapid-keys`. In Vercel add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (and optionally `VAPID_SUBJECT`, e.g. `mailto:you@example.com`).
+2. In Vercel add `CRON_SECRET`: any long random text. Shared storage (above) must already be on.
+3. Redeploy. Open the app from the home screen and tap **🔔 فعّل تنبيهات فهيم** (iPhone shows notifications only for apps added to the home screen).
+4. Hourly runs: Vercel's free plan runs the built-in schedule once a day (about 7 AM). For hourly checks, in GitHub → this repo → **Settings → Secrets and variables → Actions** add `FAHIM_URL` (your Vercel link) and `CRON_SECRET` (same value). The **Fahim agent** workflow then calls Fahim every hour. On Vercel Pro you can instead change the schedule in `vercel.json` to `0 * * * *`.
+
+Test it any time: `curl -X POST -H "x-fahim-pass: <your passcode>" "<your link>/api/agent?force=1"` runs Fahim right now.
+Optional: `FAHIM_TZ` (default `Asia/Dubai`), `FAHIM_CITY` (default `Al Ain`, for the morning weather).
+
 ## Keeping usage low
 - **Claude API:** Normal chat runs on Claude Sonnet 5.5, complex tasks (fact-check, charts) on Opus 5.5, quick jobs on Haiku 5.5. Fahim's rules, tools and system note are sent with prompt caching, so every message after the first (within 5 minutes) and every tool step reads them at a tenth of the price. The clock and your data come after the cached part. Normal chats allow up to 3 web searches per message (8 for complex tasks).
 - **Sync:** the app checks for changes every 15 seconds while open (and when you come back to it), and only re-downloads the collections that changed, so a weather update doesn't re-download your lecture transcripts.
