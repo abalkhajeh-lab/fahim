@@ -72,3 +72,8 @@ Setup:
 
 Test it any time: `curl -X POST -H "x-fahim-pass: <your passcode>" "<your link>/api/agent?force=1"` runs Fahim right now.
 Optional: `FAHIM_TZ` (default `Asia/Dubai`), `FAHIM_CITY` (default `Al Ain`, for the morning weather).
+
+## Keeping usage low
+- **Claude API:** Normal chat runs on Claude Sonnet 5.5, complex tasks (fact-check, charts) on Opus 5.5, quick jobs on Haiku 5.5. Fahim's rules, tools and system note are sent with prompt caching, so every message after the first (within 5 minutes) and every tool step reads them at a tenth of the price. The clock and your data come after the cached part. Normal chats allow up to 3 web searches per message (8 for complex tasks).
+- **Sync:** the app checks for changes every 15 seconds while open (and when you come back to it), and only re-downloads the collections that changed, so a weather update doesn't re-download your lecture transcripts.
+- **Voice:** ElevenLabs replies are 64 kbps MP3, and voice input on iPhone records at 32 kbps.
