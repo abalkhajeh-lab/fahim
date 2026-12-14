@@ -32,7 +32,7 @@ export default async function handler(req, res) {
     name: String(t.name), description: String(t.description || ''), input_schema: t.input_schema || { type: 'object', properties: {} }
   }));
   const tools = [...userTools];
-  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: tier === 'complex' ? 10 : 5 });
+  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: tier === 'complex' ? 8 : 3 });
 
   const quick = tier === 'quick';
   const params = {
@@ -41,6 +41,9 @@ export default async function handler(req, res) {
     system: STANDALONE_NOTE,
     messages,
     output_config: { effort: quick ? 'low' : tier === 'complex' ? 'medium' : 'low' },
+    // Prompt caching: the tools, the system note and Fahim's rules repeat on every call, and each tool step
+    // resends the whole conversation. Cached input costs a tenth of the normal price.
+    cache_control: { type: 'ephemeral' },
   };
   if (tools.length) params.tools = tools;
 
