@@ -28,11 +28,11 @@ export async function readAll(cols = COLS) {
   return data;
 }
 
-// Save documents and bump the revision, so open apps pull the change within seconds.
+// Save documents and bump the revisions (overall and this collection's), so open apps pull the change within seconds.
 export async function putDocs(col, docs) {
   if (!COLS.includes(col) || !docs.length) return;
   const cmds = docs.map(d => ['HSET', P + col, String(d.id), JSON.stringify(d)]);
-  cmds.push(['INCR', P + 'rev']);
+  cmds.push(['HINCRBY', P + 'crev', col, 1], ['INCR', P + 'rev']);
   await redis(cmds);
 }
 
