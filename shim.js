@@ -676,14 +676,44 @@
     return fetch('/api/stt').then(r => r.json()).then(j => j.configured ? makeRecDictation() : makeDictation()).catch(() => makeDictation());
   }
 
+  // Gmail and Google Calendar on the server (/api/mail), in place of Claude's connectors.
+  // Gmail answers like the Gmail connector, so the app's email code works as is. Google Calendar is
+  // read-only: its events are copied into the appointments on the server, so writes here are no-ops.
+  let mailCfg = null;
+  const mailSetup = () => mailCfg || (mailCfg = fetch('/api/mail').then(r => r.json()).catch(() => ({})));
+  const thrCache = new Map();
+  const notConnected = () => Promise.reject({ code: 'server_not_connected' });
+  const mcpShim = {
+    describeTool: notConnected,
+    async callTool(server, tool, input) {
+      if (server === 'Gmail') {
+        if (tool === 'get_thread' && String((input || {}).messageFormat).toUpperCase() === 'MINIMAL') {
+          const hit = thrCache.get(String(input.threadId));
+          if (hit && Date.now() - hit.at < 90000) return hit.v;
+        }
+        const out = await postJson('/api/mail', { tool, input: input || {} });
+        // A search already carries what a MINIMAL get_thread would return; keep it briefly.
+        if (tool === 'search_threads') for (const t of (out && out.threads) || []) thrCache.set(String(t.id), { at: Date.now(), v: t });
+        return out;
+      }
+      if (server === 'Google Calendar') return null;
+      return notConnected();
+    }
+  };
+  async function syncCalendar() {
+    const cfg = await mailSetup();
+    if (cfg && cfg.calendar) postJson('/api/mail', { tool: 'sync_calendar' }).catch(() => {});
+  }
+  window.addEventListener('load', () => { setTimeout(syncCalendar, 3000); setInterval(syncCalendar, 15 * 60000); });
+
   window.claude = {
     use(name) {
       if (name === 'sample') return Promise.resolve(sample);
       if (name === 'dictation') return getDictation();
       if (name === 'tts') return getTTS();
       if (name === 'db') return getDb();
-      // mcp (Gmail, Calendar, weather) and desktop are Claude-only:
-      // the app falls back to on-device storage and the browser's voice.
+      if (name === 'mcp') return mailSetup().then(c => c && c.mail ? mcpShim : Promise.reject({ code: 'not_available' }));
+      // desktop is Claude-only.
       return Promise.reject({ code: 'not_available' });
     }
   };

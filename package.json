@@ -4,6 +4,10 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
+    "ical-expander": "^3.2.0",
+    "imapflow": "^2.12.4",
+    "mailparser": "^3.15.5",
+    "nodemailer": "^10.6.7",
     "web-push": "^4.0.0"
   }
 }

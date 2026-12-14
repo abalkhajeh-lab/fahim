@@ -12,6 +12,7 @@ import { KEY, runAgent } from './_lib/claude.js';
 import { P, redis, readAll, putDocs, newId, storeConfigured, seal, unseal } from './_lib/store.js';
 import { getSession, safeEqual } from './_lib/auth.js';
 import { pushAll, pushConfigured } from './_lib/push.js';
+import { calendarConfigured, syncCalendar } from './_lib/gcal.js';
 
 const TZ = (process.env.FAHIM_TZ || 'Asia/Dubai').trim();
 const CITY = (process.env.FAHIM_CITY || 'Al Ain').trim();
@@ -65,7 +66,10 @@ function snapshot(now, data) {
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
     .slice(0, 60).map(x => ({ id: x.id, text: x.text, date: x.date, overdue: okDate(x.date) && x.date < t }));
   const mem = data.mem.slice(-30).map(x => ({ item: x.item, info: x.location }));
-  return { appts, tasks, mem };
+  // Emails the app marked as waiting for the user's reply (last 3 days).
+  const emails_need_reply = (data.mail || []).filter(x => x && x.needs_reply && x.t > Date.now() - 3 * 864e5)
+    .slice(0, 8).map(x => ({ from: x.sender_ar || String(x.from || '').replace(/\s*<[^>]*>$/, ''), about: x.title_ar || x.subject, why: x.reply_why || '' }));
+  return { appts, tasks, mem, emails_need_reply };
 }
 
 const SYSTEM =
@@ -74,6 +78,7 @@ const SYSTEM =
   'لكل سبب في "أسباب التشغيل" أرسل إشعار واحد بأداة notify، بنفس key السبب، إلا إذا ما فيه شي مفيد يتقال. ' +
   'الإشعار: عنوان قصير وجملة أو جملتين بس. اذكر الأوقات بنظام 12 ساعة (صباحاً/مساءً) مثل time_12. لا تخترع مواعيد أو مهام مو موجودة. ' +
   'لو موعد يحتاج تجهيز واضح (أوراق، صيام، دفع، مشوار طويل) وما فيه مهمة له، تقدر تضيف مهمة تجهيز وحدة بأداة add_task. ما تحذف ولا تعدل شي. ' +
+  'في خطة الصبح، لو فيه إيميلات تنتظر رده (emails_need_reply) اذكرها بجملة قصيرة: من مين وعن وش. ' +
   'لا تكرر إشعار انرسل اليوم. بعد ما تخلص، اكتب سطر واحد يلخص وش سويت.';
 
 export default async function handler(req, res) {
@@ -90,7 +95,9 @@ export default async function handler(req, res) {
   try {
     const now = localNow();
     const sentKey = P + 'agent:sent:' + now.date;
-    const [data, [sentRaw]] = await Promise.all([readAll(['tasks', 'appts', 'mem']), redis([['HGETALL', sentKey]])]);
+    // Pull the latest from Google Calendar first, so reminders use today's real schedule.
+    if (calendarConfigured()) await syncCalendar().catch(e => console.error('calendar sync', e && e.message));
+    const [data, [sentRaw]] = await Promise.all([readAll(['tasks', 'appts', 'mem', 'mail']), redis([['HGETALL', sentKey]])]);
     const sent = {};
     if (Array.isArray(sentRaw)) for (let i = 0; i < sentRaw.length; i += 2) sent[sentRaw[i]] = unseal(sentRaw[i + 1]) || '(sent)';
     else if (sentRaw && typeof sentRaw === 'object') for (const k in sentRaw) sent[k] = unseal(sentRaw[k]) || '(sent)';

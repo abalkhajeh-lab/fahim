@@ -15,7 +15,7 @@ Open the Vercel link in **Safari** → Share → **Add to Home Screen**.
 
 ## What works here vs. inside Claude
 Works: chat by typing or voice, tasks, appointments, "where did I put…", lecture/meeting notes with summaries, mind maps and charts, YouTube, web search (news, weather), spoken replies, Arabic/English.
-Only in the Claude version: Gmail and Google Calendar sync.
+Gmail and Google Calendar: see **Email and calendar** below.
 
 ## Files
 - `index.html` — the app (ported from the Claude artifact)
@@ -48,6 +48,18 @@ If the key is restricted ("Restrict Key" on), it needs all three, or voice break
 
 If one is missing, the app shows a short message naming it, and the full error is in Vercel → Logs.
 Changing permissions doesn't need a redeploy; changing the key itself does (update `ELEVENLABS_API_KEY` in Vercel).
+
+## Email and calendar
+**Gmail** (read, search, and save reply drafts; Fahim never sends):
+1. Your Google account needs 2-Step Verification on (myaccount.google.com → Security).
+2. Make an app password: myaccount.google.com/apppasswords → name it "Fahim" → copy the 16 letters.
+3. In Vercel add `GMAIL_USER` (your Gmail address) and `GMAIL_APP_PASSWORD` (the 16 letters), then redeploy.
+Fahim reads mail over IMAP with that password. To cut it off at any time, delete the app password in your Google account.
+
+**Google Calendar** (read only):
+1. Google Calendar on a computer → ⚙️ Settings → under "Settings for my calendars" pick your calendar → **Integrate calendar** → copy **Secret address in iCal format**.
+2. In Vercel add `GOOGLE_CALENDAR_ICS` with that address (several calendars: separate with spaces), then redeploy.
+Events from yesterday to 60 days ahead show up in Fahim's appointments, the chat knows them, and the background agent reminds you before them. Changes in Google Calendar come through within 15 minutes (or on the next hourly run). Appointments you add in Fahim stay in Fahim; they aren't written to Google Calendar. Needs shared storage (below).
 
 ## Same data on phone and computer
 Tasks, appointments, notes and memories are saved on the server, so every device that opens this app sees the same data (it checks for changes every 5 seconds while open).
