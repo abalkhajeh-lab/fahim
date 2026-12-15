@@ -797,6 +797,11 @@ document.addEventListener('click',e=>{
  if(e.target.closest('.kmenu [data-del]')){nMenu=null;return}
  if(nMenu&&!e.target.closest('.kmenu')){nMenu=null;renderNotes()}
 },true);
+// تسجيل واحد بس مفتوح: لما تضغط عنوان تسجيل مسكّر، سكّر الباقي فوراً (ما نعتمد على حدث toggle لأن بعض المتصفحات تأخره أو ما توصله)
+document.addEventListener('click',e=>{const sm=e.target.closest&&e.target.closest('summary');const d=sm&&sm.parentElement;
+ if(!d||d.tagName!=='DETAILS'||!(d.dataset.k||'').startsWith('n')||d.open)return;
+ openK.add(d.dataset.k);document.querySelectorAll('details[data-k^="n"][open]').forEach(o=>{if(o!==d)o.open=false});
+},true);
 document.addEventListener('input',e=>{if(e.target.id==='nrenin')nRenVal=e.target.value});
 document.addEventListener('keydown',e=>{if(e.target.id!=='nrenin')return;if(e.key==='Enter'){e.preventDefault();document.querySelector('[data-nrensave]')?.click()}if(e.key==='Escape'){nRen=null;renderNotes()}});
 document.addEventListener('click',e=>{
