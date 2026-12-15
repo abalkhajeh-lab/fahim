@@ -454,7 +454,12 @@ async function hearNote(id){
  }
  speak(t,true);
 }
-document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.open?openK.add(k):openK.delete(k)}},true);
+document.addEventListener('toggle',e=>{const d=e.target,k=d.dataset&&d.dataset.k;if(!k)return;
+ if(!d.open){openK.delete(k);return}
+ openK.add(k);
+ // افتح تسجيل واحد بس: إذا انفتح تسجيل، سكّر أي تسجيل ثاني مفتوح
+ if(k[0]==='n')document.querySelectorAll('details[data-k^="n"][open]').forEach(o=>{if(o!==d){o.open=false;openK.delete(o.dataset.k)}});
+},true);
 const dur=x=>{const m=Math.round((x||0)/60);return m?m+' دقيقة':''};
 function renderNotes(){
  const l=[...S.notes].sort((a,b)=>b.created-a.created);
