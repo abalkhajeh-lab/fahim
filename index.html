@@ -768,7 +768,7 @@ ${src}`+(EN?'\n\nIMPORTANT: write the whole summary in English, with English hea
   await put('notes',{...cur,summary:(r.text||'').trim(),draft:false});
  }catch(e){toast('ما قدرت ألخص، جرب «لخّص» مرة ثانية');summing.delete(id);render();return}
  summing.delete(id);render();
- extractMind(id).then(()=>extractCharts(id));
+ // The mind map and charts are made only when the user taps their buttons (or asks Fahim), to save tokens.
 }
 async function notesToTasks(id){
  const n=S.notes.find(x=>x.id===id);if(!n||!sample||busy)return;
@@ -1058,7 +1058,7 @@ ${JSON.stringify(data)}
 ${hist.length?'\nآخر المحادثة:\n'+hist.map(h=>'المستخدم: '+h.u+'\nأنت: '+h.a).join('\n'):''}
 
 رسالة المستخدم الآن: ${text}`;
- return[{type:'text',text:rules,cache_control:{type:'ephemeral'}},{type:'text',text:live}];
+ return[{type:'text',text:rules,cache_control:{type:'ephemeral',ttl:'1h'}},{type:'text',text:live}];
 }
 
 const NOMAIL='الإيميل غير مربوط هنا. أضف GMAIL_USER و GMAIL_APP_PASSWORD في Vercel، أو افتح البرنامج من claude.ai.';
@@ -1188,8 +1188,13 @@ document.addEventListener('click',e=>{
 });
 let clarifying=false;
 const needsClarify=x=>!x.title_ar||(x.gist_v!==2&&x.t>Date.now()-7*864e5);
-async function clarifyMail(){
+// Explaining emails costs tokens, so it runs at most once an hour (the inbox itself still syncs every minute).
+const CLAR_KEY='fahim-clarify-at',CLAR_EVERY=3600e3;
+async function clarifyMail(more){
  if(clarifying||!sample)return;
+ if(!more){let last=0;try{last=+localStorage.getItem(CLAR_KEY)||0}catch(e){}
+  if(Date.now()-last<CLAR_EVERY||!S.mail.some(needsClarify))return;
+  try{localStorage.setItem(CLAR_KEY,String(Date.now()))}catch(e){}}
  const todo=S.mail.filter(needsClarify).sort((a,b)=>b.t-a.t).slice(0,10);if(!todo.length)return;
  clarifying=true;
  try{
@@ -1214,7 +1219,7 @@ ${JSON.stringify(todo.map(x=>({id:x.id,from:x.from,subject:x.subject,body:bodies
    w.push(putQuiet('mail',{...x,title_ar:title||x.subject,sender_ar:sender||x.sender_ar||'',gist_ar:gist,gist_done:true,gist_v:2,needs_reply:it.reply===true||it.reply==='true',reply_why:String(it.reply_why||'').trim().slice(0,200)}))}
   for(const x of todo){if(!items.some(it=>String(it&&it.id)===x.id)){const y=S.mail.find(m=>m.id===x.id);if(y)w.push(putQuiet('mail',{...y,title_ar:y.title_ar||y.subject,gist_done:true,gist_v:2}))}}
   await Promise.all(w);cache();renderMail();
-  if(S.mail.some(needsClarify)){clarifying=false;setTimeout(clarifyMail,1500);return}
+  if(S.mail.some(needsClarify)){clarifying=false;setTimeout(()=>clarifyMail(true),1500);return}
  }catch(e){}
  clarifying=false;
 }
