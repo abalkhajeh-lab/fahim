@@ -432,6 +432,8 @@ document.addEventListener('click',e=>{
 
 let mode='chat',lec=null,lecTick=0,nMenu=null,nRen=null,nRenVal='';
 const openK=new Set(),summing=new Set(),hearing=new Set();
+// تسجيل واحد بس مفتوح: فتح أي تسجيل (بالضغط أو من زر مثل التلخيص) يسكّر الباقي
+openK.add=function(k){if(k[0]==='n')for(const x of [...this])if(x[0]==='n'&&x!==k)this.delete(x);return Set.prototype.add.call(this,k)};
 const sumK=()=>EN?'summary_en':'summary_ar';
 const sumOk=n=>{const k=sumK();return !!(n&&n.summary&&n[k]&&n[k+'_of']===n.summary.slice(0,300))};
 const sumShown=n=>!n.summary?'':needTx(n.summary)?(sumOk(n)?n[sumK()]:tx(n.summary)):n.summary;
