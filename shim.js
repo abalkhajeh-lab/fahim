@@ -183,7 +183,9 @@
   window.fahimCleanFillers = cleanFillers;
 
   // Browser speech recognition, shaped like the artifact "dictation" capability.
-  function makeDictation() {
+  // onBroken (optional) is told when the browser's speech service fails after it started listening
+  // (no network to the speech service, language not supported), so the caller can switch to the recorder.
+  function makeDictation(onBroken) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return null;
     let lang = 'ar-SA';
@@ -202,8 +204,10 @@
           const r = new SR();
           rec = r;
           r.lang = lang; r.continuous = true; r.interimResults = true;
-          let started = false;
-          r.onstart = () => { started = true; emit(hs, { state: 'listening' }); resolve(); };
+          let started = false, failed = false;
+          // Some installed desktop apps never answer when their speech service is off: give up after 5 seconds.
+          const wait = setTimeout(() => { if (started) return; failed = true; if (rec === r) rec = null; try { r.abort(); } catch (e) {} reject({ code: 'timeout' }); }, 5000);
+          r.onstart = () => { if (failed) return; clearTimeout(wait); started = true; emit(hs, { state: 'listening' }); resolve(); };
           r.onresult = ev => {
             let interim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -213,15 +217,21 @@
             }
             if (interim) emit(hp, { text: cleanFillers(interim) });
           };
+          let broken = false;
           r.onerror = ev => {
-            const c = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'not_granted' : ev.error;
-            if (!started) { rec = null; reject({ code: c }); }
+            // 'service-not-allowed' means the browser's speech service is off (common in installed desktop apps
+            // and in Edge), not that the mic is blocked.
+            const c = ev.error === 'not-allowed' ? 'not_granted' : ev.error;
+            if (failed) return;
+            if (!started) { clearTimeout(wait); failed = true; rec = null; reject({ code: c }); return; }
+            if (onBroken && /network|service-not-allowed|language-not-supported|audio-capture/.test(ev.error)) broken = true;
           };
           r.onend = () => {
-            const was = rec === r; rec = null;
+            const was = rec === r; if (was) rec = null;
+            if (started && was && broken) { onBroken(); return; }
             if (started && was) emit(hs, { state: 'idle', reason: stopReq ? 'stopped' : (document.hidden ? 'hidden' : 'ended') });
           };
-          try { r.start(); } catch (e) { rec = null; reject({ code: 'start_failed', message: String(e) }); }
+          try { r.start(); } catch (e) { clearTimeout(wait); failed = true; rec = null; reject({ code: 'start_failed', message: String(e) }); }
         });
       },
       stop() { stopReq = true; if (rec) try { rec.stop(); } catch (e) {} return Promise.resolve(); }
@@ -669,11 +679,36 @@
   }
 
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Computer: tries the browser's own speech recognition first (free, shows words as you speak). If it fails,
+  // which happens in installed desktop apps and in Edge when the browser's speech service is unavailable,
+  // switches for good to recording with the mic and transcribing on the server (/api/stt), like on iPhone.
+  function makeFallbackDictation() {
+    const hp = [], hf = [], hs = [];
+    const emit = (arr, v) => arr.forEach(f => { try { f(v); } catch (e) {} });
+    const wire = d => { d.onPartial(v => emit(hp, v)); d.onFinal(v => emit(hf, v)); d.onState(v => emit(hs, v)); return d; };
+    let rec = null, useRec = false;
+    try { useRec = localStorage.getItem('fahim-dict') === 'rec'; } catch (e) {}
+    const toRec = () => { useRec = true; try { localStorage.setItem('fahim-dict', 'rec'); } catch (e) {} return rec || (rec = wire(makeRecDictation())); };
+    const native = wire(makeDictation(() => toRec().start().catch(e => { emit(hs, { state: 'idle', reason: 'error' }); micError(e); })));
+    return {
+      onPartial: f => hp.push(f), onFinal: f => hf.push(f), onState: f => hs.push(f),
+      start() {
+        if (useRec) return toRec().start();
+        return native.start().catch(() => toRec().start());
+      },
+      stop() { return useRec ? toRec().stop() : native.stop(); }
+    };
+  }
+  function micError(e) {
+    try { window.fahimMicError && window.fahimMicError(e); } catch (x) {}
+  }
   function getDictation() {
     const native = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-    const useRec = (isIOS || !native) && navigator.mediaDevices && window.MediaRecorder;
-    if (!useRec) return Promise.resolve(makeDictation());
-    return fetch('/api/stt').then(r => r.json()).then(j => j.configured ? makeRecDictation() : makeDictation()).catch(() => makeDictation());
+    const canRec = !!(navigator.mediaDevices && window.MediaRecorder);
+    if (!canRec) return Promise.resolve(makeDictation());
+    return fetch('/api/stt').then(r => r.json())
+      .then(j => !j.configured ? makeDictation() : (isIOS || !native) ? makeRecDictation() : makeFallbackDictation())
+      .catch(() => makeDictation());
   }
 
   // Gmail and Google Calendar on the server (/api/mail), in place of Claude's connectors.

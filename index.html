@@ -722,10 +722,23 @@ $('#lstart').onclick=()=>{
 $('#lcont').onclick=()=>{if(!lec||!dict)return;lec.stopping=false;lec.pausing=false;$('#ltime').textContent='يكمل…';dict.start().catch(lecFail)};
 $('#lpause').onclick=()=>{if(!lec||!lec.rec)return;lec.pausing=true;dict.stop().catch(()=>{lec.pausing=false})};
 $('#lstop').onclick=()=>{if(!lec)return;lec.stopping=true;if(lec.rec)dict.stop().catch(()=>finishLec());else finishLec()};
+// Mic didn't start. Keeps the mic button (it used to vanish until reload) and says how to allow the mic.
+function micError(e){
+ const c=e&&(e.code||e.message);
+ if(c==='not_granted'){
+  const mac=/Mac/.test(navigator.platform||navigator.userAgent),win=/Win/.test(navigator.platform||navigator.userAgent);
+  toast(L('ما عندي إذن للمايك. اضغط على أيقونة القفل أو الإعدادات أعلى نافذة فهيم واختر «السماح» للميكروفون، وجرب مرة ثانية.','No microphone access. Click the lock or settings icon at the top of the Fahim window, set Microphone to Allow, and try again.')+
+   (mac?L(' وتأكد في الماك: إعدادات النظام ← الخصوصية والأمان ← الميكروفون، وفعّل Chrome أو Edge.',' On a Mac also check System Settings → Privacy & Security → Microphone and turn on Chrome or Edge.'):
+    win?L(' وتأكد في ويندوز: الإعدادات ← الخصوصية والأمان ← الميكروفون، وفعّل «السماح لتطبيقات سطح المكتب».',' On Windows also check Settings → Privacy & security → Microphone and turn on “Let desktop apps access your microphone”.'):''));
+  return}
+ if(c==='stt_error'||c==='not_available')return;
+ toast(L('ما قدرت أشغل المايك','Couldn’t start the microphone')+(c?' ('+c+')':''));
+}
+window.fahimMicError=micError;
 function lecFail(e){
- const c=e&&(e.code||e.message);if(c==='not_granted'){dict=null;setHint()}
+ const c=e&&(e.code||e.message);
  if(lec&&!lec.text){mode='chat';lec=null;$('#ltime').textContent='';lecButtons(false)}else lecState('idle','error');
- toast(c==='not_granted'?'ما عندي إذن للمايك':'ما قدرت أبدأ التسجيل');
+ if(c==='not_granted')micError(e);else toast('ما قدرت أبدأ التسجيل');
 }
 function lecState(state,reason){
  if(!lec)return;
@@ -1454,7 +1467,7 @@ $('#mic').onclick=()=>{
  if(listening){dict.stop().catch(()=>{});return}
  if(busy)return;
  heard='';fromMic=true;
- dict.start().catch(e=>{fromMic=false;listening=false;setState('idle');const c=e&&(e.code||e.message);if(c==='not_granted'){dict=null;setHint()}});
+ dict.start().catch(e=>{fromMic=false;listening=false;setState('idle');micError(e)});
 };
 var hfOn=false,hfT=0;
 function hfBtn(){const b=document.getElementById('hf');if(!b)return;b.hidden=!dict;b.setAttribute('aria-pressed',String(hfOn));b.textContent=hfOn?L('النداء شغال: قل «فهيم» وسؤالك (اضغط للإيقاف)','Wake word on: say “Fahim” and your question (tap to stop)'):L('شغّل النداء «هلا فهيم»','Turn on “Hey Fahim”')}
@@ -1470,7 +1483,7 @@ $('#hf').onclick=()=>{
  if(mode==='lec'){toast(L('التسجيل شغال، أوقفه أول','Recording is on, stop it first'));return}
  stopSpeech();hfOn=true;fromMic=false;heard='';hfBtn();
  if(listening){return}
- dict.start().catch(e=>{const c=e&&(e.code||e.message);if(c==='not_granted'){dict=null;setHint()}hfOff()});
+ dict.start().catch(e=>{micError(e);hfOff()});
 };
 function hfHeard(h){
  const m=h.match(/^(?:.*?\s)?(?:هلا|مرحبا|يا|hey|hi|ok)?\s*(?:يا\s*)?(فهيم|فاهيم|فهم|fahim|faheem|fahem)[\s،,.!؟?:]*(.*)$/i);

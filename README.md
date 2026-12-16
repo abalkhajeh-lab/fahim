@@ -37,6 +37,10 @@ Then tap **🎙️ صوت فهيم** in the app to preview and pick any voice in
 ## Voice input on iPhone
 iPhone home-screen apps can't use the browser's speech recognition, so on iPhone Fahim records with the mic and transcribes on the server with ElevenLabs Scribe (`/api/stt`, same `ELEVENLABS_API_KEY`). Optional `ELEVENLABS_STT_MODEL` (default `scribe_v2`).
 
+### Voice input on the computer
+In Chrome or Edge, Fahim first uses the browser's own speech recognition. In some installed desktop apps and in Edge that service doesn't answer, so Fahim switches by itself to the same mic recording + ElevenLabs transcription the iPhone uses, and remembers it on that computer.
+If the mic is blocked, Fahim says how to allow it: click the lock or settings icon at the top of the Fahim window and set Microphone to Allow. On a Mac also turn on Chrome or Edge in System Settings → Privacy & Security → Microphone; on Windows turn on "Let desktop apps access your microphone" in Settings → Privacy & security → Microphone.
+
 ### ElevenLabs key permissions (working setup, keep these)
 If the key is restricted ("Restrict Key" on), it needs all three, or voice breaks:
 
