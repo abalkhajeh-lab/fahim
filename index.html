@@ -996,6 +996,8 @@ const TOOLS=[
   }catch(e){return{error:mailErr(e),code:e&&e.code}}}},
  {name:'date_calc',description:'حاسبة تواريخ دقيقة. العمليات: info (معلومات يوم: اسم اليوم ورقم الأسبوع والشهر)، add (زد أو انقص أيام أو أسابيع أو أشهر من تاريخ)، diff (الفرق بين تاريخين)، next_weekday (أول يوم معين بعد تاريخ، مثل الخميس الجاي)، weekday_dates (كل أيام يوم معين في شهر، مثل كل جمعات يناير)، week (بداية ونهاية أسبوع تاريخ معين)، month (أول وآخر يوم في شهر وعدد أيامه)، from_hijri (فقط إذا ذكر المستخدم تاريخ هجري: يحوله لميلادي)',inputSchema:{type:'object',properties:{op:{type:'string',enum:['info','add','diff','next_weekday','weekday_dates','week','month','from_hijri']},date:{type:'string',description:'YYYY-MM-DD'},from:{type:'string'},to:{type:'string'},days:{type:'number',description:'سالب للماضي'},weeks:{type:'number'},months:{type:'number'},weekday:{type:'string',description:'اسم اليوم بالعربي'},year:{type:'number'},month:{type:'number',description:'1-12'},hijri_day:{type:'number'},hijri_month:{type:'number',description:'1 محرم ... 9 رمضان ... 12 ذو الحجة'},hijri_year:{type:'number'}},required:['op']},
   execute:async a=>dateCalc(a||{})},
+ {name:'read_note',description:'افتح ملخص تسجيل (محاضرة أو اجتماع) من قائمة notes باستخدام id',inputSchema:{type:'object',properties:{note_id:{type:'string'}},required:['note_id']},
+  execute:async({note_id})=>{const n=S.notes.find(x=>x.id===note_id);if(!n)return{error:'ما لقيت التسجيل'};return{id:n.id,title:n.title,date:n.date,summary:String(n.summary||'').slice(0,6000)}}},
  {name:'delete_item',description:'احذف عنصر',inputSchema:{type:'object',properties:{type:{type:'string',enum:['tasks','appts','mem','notes']},id:{type:'string'}},required:['type','id']},
   execute:async({type,id})=>{if(!COLS.includes(type))throw new Error('bad type');if(!await del(type,id,true))throw new Error('not found');return{ok:true}}}
 ];
@@ -1003,13 +1005,13 @@ const TOOLS=[
 const hist=[];
 function prompt(text){
  const n=new Date(),t=today();
- const data={tasks:S.tasks.filter(x=>!x.done||x.date>=addDays(t,-2)).map(({id,text,date,done})=>({id,text,date,done})),
-  appointments:S.appts.filter(a=>diff(a.date)>=-7).sort(byWhen).map(({id,title,date,time,place})=>({id,title,date,day:DAYS[parse(date).getDay()],time,time_12:t12(time),place})),
+ const data={tasks:S.tasks.filter(x=>!x.done||x.date>=t).map(({id,text,date,done})=>({id,text,date,done})),
+  appointments:S.appts.filter(a=>diff(a.date)>=-1).sort(byWhen).map(({id,title,date,time,place})=>({id,title,date,day:DAYS[parse(date).getDay()],time,time_12:t12(time),place})),
   items:S.mem.map(({id,item,location})=>({id,item,location})),
   weather_saved:S.wx.map(w=>w.name+' (آخر تحديث '+(w.updated?when(new Date(w.updated)):'?')+')'),
-  emails_today:mailIn(t,t).map(x=>({sms_text:x.cat==='رسالة نصية'?(x.snippet||'').slice(0,200):undefined,thread_id:x.thread_id,sender_ar:x.sender_ar,title_ar:x.title_ar,content_ar:x.gist_ar||undefined,needs_reply:x.needs_reply||undefined,reply_why:x.needs_reply?x.reply_why:undefined,from:x.from.replace(/\s*<[^>]*>$/,''),subject:x.subject.slice(0,90),time:pad(new Date(x.t).getHours())+':'+pad(new Date(x.t).getMinutes()),received_spoken:heardAt(new Date(x.t)),unread:x.unread,category:x.cat})),
+  emails_today:mailIn(t,t).map(x=>({sms_text:x.cat==='رسالة نصية'?(x.snippet||'').slice(0,200):undefined,thread_id:x.thread_id,sender_ar:x.sender_ar,title_ar:x.title_ar,content_ar:x.needs_reply?(x.gist_ar||undefined):undefined,needs_reply:x.needs_reply||undefined,reply_why:x.needs_reply?x.reply_why:undefined,from:x.from.replace(/\s*<[^>]*>$/,''),subject:x.subject.slice(0,90),time:pad(new Date(x.t).getHours())+':'+pad(new Date(x.t).getMinutes()),received_spoken:heardAt(new Date(x.t)),unread:x.unread,category:x.cat})),
   emails_synced:{total:S.mail.length,from:S.mail.length?stamp(new Date(Math.min(...S.mail.map(x=>x.t)))):null,last_check:mailAt?stamp(mailAt):null},
-  notes:S.notes.filter(x=>x.summary).sort((a,b)=>b.created-a.created).slice(0,8).map(({id,title,date,summary})=>({id,title,date,summary:summary.slice(0,1200)}))};
+  notes:S.notes.filter(x=>x.summary).sort((a,b)=>b.created-a.created).slice(0,15).map(({id,title,date})=>({id,title,date}))};
  const rules=(EN?`LANGUAGE OVERRIDE (highest priority): the user switched Fahim to English. Reply in the language of the user's current message: if they write or speak English (or mix), reply in natural, friendly, short English and ignore the Gulf-dialect rule below; only if their message is fully in Arabic, reply in Arabic. Translate any Arabic you read in the data (task names, content_ar, reply_why, received_spoken, sender_ar) into English when you talk. Say times like "3:20 PM" with the day (today, yesterday, or the date). Keep following every other rule below (tools, dates, emails, numbers rule, drafts only). Save new tasks and appointments in English.
 
 `:``)+`أنت "فهيم"، سكرتير شخصي خاص لمستخدم واحد كثير المشاغل وكثير النسيان.
@@ -1032,7 +1034,8 @@ ${calendarText()}
 - إذا سأل عن مهامه أو مواعيده جاوب من البيانات. إذا قال خلّص مهمة استخدم complete_task. للحذف delete_item.
 - قاعدة ثابتة: إذا سأل «شو عندي اليوم» أو «وش برنامجي اليوم» أو أي سؤال عن يومه، ابدأ دائماً بمواعيد اليوم نفسه (${t}) مرتبة بالوقت، وبعدها مهام اليوم نفسه اللي ما خلصت. إذا ما عنده مواعيد أو مهام اليوم، قل هذا أول بجملة قصيرة. بعدها بس كمّل بالباقي (مهام متأخرة من أيام قبل، أو شي ثاني مهم). لا تبدأ أبداً بمهام أو مواعيد أيام ثانية. ومسموح الرد هنا يطول لثلاث جمل.
 - items فيها أماكن أغراضه ومعلومات عنه (اسمه، مدينته، أشياء يحبها). إذا سأل عن نفسه جاوب منها، وإذا عطاك معلومة عنه احفظها بـ remember.
-- notes فيها ملخصات المحاضرات والاجتماعات المسجلة. إذا سأل عنها جاوب منها. إذا طلب رسم بياني أو مقارنة أرقام لتسجيل، استخدم draw_charts. إذا طلب خريطة ذهنية، استخدم draw_mindmap.
+- notes فيها قائمة المحاضرات والاجتماعات المسجلة (العنوان والتاريخ بس). إذا سأل عن محتوى واحد منها، افتح ملخصه بأداة read_note أول ولا تجاوب من ذاكرتك.
+- content_ar في emails_today موجود بس للإيميلات اللي تنتظر رد. إذا سأل عن محتوى إيميل ثاني، اقرأه بـ read_email. إذا طلب رسم بياني أو مقارنة أرقام لتسجيل، استخدم draw_charts. إذا طلب خريطة ذهنية، استخدم draw_mindmap.
 - الإيميلات: البرنامج يحفظ كل إيميل يوصل (من كل الفئات، حتى الإعلانات) في سجل كامل. emails_today فيها كل إيميلات اليوم. لأي فترة ثانية استخدم list_emails، فهي ترجع كل الإيميلات بدون استثناء. استخدم search_email بس للبحث داخل محتوى الإيميلات أو لفترة قبل بداية السجل (emails_synced.from).
 - قاعدة مهمة جداً: لما يسأل عن إيميلاته لا تنسى ولا تتجاهل أي إيميل أبداً، حتى الإعلانات والتنبيهات. ابدأ بالعدد الكلي، وبعدها اذكر كل إيميل واحد واحد: المرسل باسمه الأصلي وعنوان إيميله الأصلي كما هو في from (مثل: Microless support@microless.com)، وعنوان الإيميل الأصلي كما هو في subject، وبعده شرح قصير بالعربي من title_ar إذا العنوان إنجليزي أو مو واضح، والوقت. لا تترجم اسم المرسل ولا تغيّره. إذا كثيرة (أكثر من 15) رتبها حسب الفئة لكن اذكرها كلها. في هذي الحالة مسموح الرد يطول قد ما يحتاج.
 - ولغير ذلك استخدم search_email بصيغة بحث Gmail (is:unread، newer_than:2d، from:، subject:)، ثم read_email للإيميل المهم قبل ما تتكلم عن تفاصيله. لأسئلة "وش الجديد" استخدم in:inbox مع from_date أمس.
@@ -1433,7 +1436,7 @@ async function ask(text){
  try{
   const r=await sample([{role:'user',content:prompt(text)}],{tools:TOOLS.concat(psTools()),cache:false,onText:({text})=>{b.textContent=text||'…';$('#log').scrollTop=1e9}});
   const reply=(r&&r.text||'').trim()||'تم.';
-  b.textContent=reply;if(srcQ.length)srcLinks(srcQ);if(ytQ)ytLink(ytQ);if(draftQ){draftLink(draftQ);draftQ=null}hist.push({u:text,a:reply});if(hist.length>8)hist.shift();
+  b.textContent=reply;if(srcQ.length)srcLinks(srcQ);if(ytQ)ytLink(ytQ);if(draftQ){draftLink(draftQ);draftQ=null}hist.push({u:text.slice(0,400),a:reply.slice(0,400)});if(hist.length>4)hist.shift();
   busy=false;
   if(voiceOn&&(tts||desk||ss)){await speak(reply)}
  }catch(e){
