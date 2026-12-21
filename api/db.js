@@ -27,7 +27,7 @@ export default async function handler(req, res) {
       const cur = String(rev || '0');
       if (known && known === cur) { res.status(200).json({ rev: cur }); return; }
       // Send only the collections that changed since the app's last pull (the app passes its per-collection
-      // counters in "c"), so a new task or a weather update doesn't re-download every lecture transcript.
+      // counters in "c"), so a new task doesn't re-download every lecture transcript.
       const crev = hashObj(crevRaw);
       let have = null;
       if (known && req.query.c) { try { have = JSON.parse(String(req.query.c)); } catch (e) { have = null; } }

@@ -7,10 +7,10 @@ import { requireAuth } from './_lib/auth.js';
 import { Anthropic, KEY, keyHint, createMessage } from './_lib/claude.js';
 
 const STANDALONE_NOTE =
-  'This is the standalone phone version of Fahim. Gmail, Google Calendar and live AccuWeather are not connected here: ' +
+  'This is the standalone phone version of Fahim. Gmail and Google Calendar are not connected here: ' +
   'if the user asks about email, say email is only available in the Claude version of Fahim. Appointments are saved in the app (not Google Calendar). ' +
   'When replying in Arabic, speak natural Emirati dialect (UAE), not Modern Standard Arabic, because replies are read aloud by an Emirati voice. ' +
-  'For weather, news, prices and any current facts, use the web_search tool. Tasks, appointments, items and notes are saved on this phone.';
+  'For news, prices and any current facts, use the web_search tool. Tasks, appointments, items and notes are saved on this phone.';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
