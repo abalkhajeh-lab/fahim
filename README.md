@@ -14,7 +14,7 @@ Fahim as a standalone web app you can add to your iPhone home screen.
 Open the Vercel link in **Safari** → Share → **Add to Home Screen**.
 
 ## What works here vs. inside Claude
-Works: chat by typing or voice, tasks, appointments, "where did I put…", lecture/meeting notes with summaries, mind maps and charts, YouTube, web search (news, weather), spoken replies, Arabic/English.
+Works: chat by typing or voice, tasks, appointments, "where did I put…", lecture/meeting notes with summaries, mind maps and charts, YouTube, web search (news), spoken replies, Arabic/English.
 Gmail and Google Calendar: see **Email and calendar** below.
 
 ## Files
@@ -70,7 +70,7 @@ The first device to connect uploads what it already had saved. To bring in data 
 
 ## Fahim works on his own (background agent)
 Fahim now runs on the server on a schedule, even when the app is closed. Each run checks your day and, only when something needs attention, wakes Claude to decide what to tell you and sends a notification to your phone:
-- **Morning (7–11 AM):** your plan for the day, with the weather.
+- **Morning (7–11 AM):** your plan for the day.
 - **Before an appointment (within 2 hours):** a reminder, and a prep task if the appointment clearly needs one (papers, payment, fasting).
 - **Afternoon:** overdue tasks.
 - **Evening (8–11 PM):** what's coming tomorrow.
@@ -84,11 +84,11 @@ Setup:
 4. Hourly runs: Vercel's free plan runs the built-in schedule once a day (about 7 AM). For hourly checks, in GitHub → this repo → **Settings → Secrets and variables → Actions** add `FAHIM_URL` (your Vercel link) and `CRON_SECRET` (same value). The **Fahim agent** workflow then calls Fahim every hour. On Vercel Pro you can instead change the schedule in `vercel.json` to `0 * * * *`.
 
 Test it any time: `curl -X POST -H "Authorization: Bearer <CRON_SECRET>" "<your link>/api/agent?force=1"` runs Fahim right now.
-Optional: `FAHIM_TZ` (default `Asia/Dubai`), `FAHIM_CITY` (default `Al Ain`, for the morning weather).
+Optional: `FAHIM_TZ` (default `Asia/Dubai`).
 
 ## Keeping usage low
 - **Claude API:** Normal chat runs on Claude Sonnet 5.5, complex tasks (fact-check, charts) on Opus 5.5, quick jobs on Haiku 5.5. Fahim's rules, tools and system note are sent with prompt caching, so every message after the first (within 5 minutes) and every tool step reads them at a tenth of the price. The clock and your data come after the cached part. Normal chats allow up to 3 web searches per message (8 for complex tasks).
-- **Sync:** the app checks for changes every 15 seconds while open (and when you come back to it), and only re-downloads the collections that changed, so a weather update doesn't re-download your lecture transcripts.
+- **Sync:** the app checks for changes every 15 seconds while open (and when you come back to it), and only re-downloads the collections that changed, so a new task doesn't re-download your lecture transcripts.
 - **Voice:** ElevenLabs replies are 64 kbps MP3, and voice input on iPhone records at 32 kbps.
 
 ## Security

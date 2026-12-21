@@ -6,8 +6,7 @@
 // Called by: Vercel Cron (vercel.json) and the GitHub Actions workflow (hourly), with
 //   Authorization: Bearer <CRON_SECRET>
 // or by hand: POST /api/agent?force=1 with the same Authorization header (runs even if nothing is due).
-// Env: CRON_SECRET, plus what chat, storage and push already need. Optional FAHIM_TZ (default Asia/Dubai),
-// FAHIM_CITY (default Al Ain, for the morning weather).
+// Env: CRON_SECRET, plus what chat, storage and push already need. Optional FAHIM_TZ (default Asia/Dubai).
 import { KEY, runAgent } from './_lib/claude.js';
 import { P, redis, readAll, putDocs, newId, storeConfigured, seal, unseal } from './_lib/store.js';
 import { getSession, safeEqual } from './_lib/auth.js';
@@ -15,7 +14,6 @@ import { pushAll, pushConfigured } from './_lib/push.js';
 import { calendarConfigured, syncCalendar } from './_lib/gcal.js';
 
 const TZ = (process.env.FAHIM_TZ || 'Asia/Dubai').trim();
-const CITY = (process.env.FAHIM_CITY || 'Al Ain').trim();
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
 function localNow(d = new Date()) {
@@ -43,7 +41,7 @@ function dueTriggers(now, data, sent) {
   const t = now.date, tm = addDays(t, 1);
   const open = data.tasks.filter(x => !x.done);
   const out = [];
-  if (now.hour >= 7 && now.hour < 11 && !sent.morning) out.push({ key: 'morning', why: 'خطة الصبح: ملخص اليوم (المواعيد والمهام والطقس)' });
+  if (now.hour >= 7 && now.hour < 11 && !sent.morning) out.push({ key: 'morning', why: 'خطة الصبح: ملخص اليوم (المواعيد والمهام)' });
   for (const a of data.appts) {
     if (a.date !== t) continue;
     const m = toMins(a.time); if (m == null) continue;
@@ -135,17 +133,13 @@ export default async function handler(req, res) {
         }
       }
     ];
-    const extraTools = triggers.some(x => x.key === 'morning')
-      ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: 2 }] : [];
-
     const prompt =
       `الوقت الحين: ${now.weekday} ${now.date} الساعة ${t12(String(now.hour).padStart(2, '0') + ':' + String(now.minute).padStart(2, '0'))} (${TZ}). بكرة: ${addDays(now.date, 1)}.\n` +
       `أسباب التشغيل:\n${triggers.map(x => `- key=${x.key}: ${x.why}`).join('\n')}\n` +
-      (extraTools.length ? `للصبح: دور طقس اليوم في ${CITY} بأداة web_search واذكره بجملة قصيرة.\n` : '') +
       `إشعارات انرسلت اليوم: ${JSON.stringify(sent)}\n` +
       `بيانات المستخدم:\n${JSON.stringify(snapshot(now, data))}`;
 
-    const out = await runAgent({ system: SYSTEM, prompt, tools, extraTools, maxSteps: 8, effort: 'low' });
+    const out = await runAgent({ system: SYSTEM, prompt, tools, maxSteps: 8, effort: 'low' });
     // A reason Claude chose to skip counts as handled, so the next hourly run doesn't wake it again for it.
     const skipped = triggers.filter(x => !sent[x.key]).map(x => x.key);
     if (skipped.length) await redis([['HSET', sentKey, ...skipped.flatMap(k => [k, '(skipped)'])], ['EXPIRE', sentKey, String(3 * 86400)]]).catch(() => {});
