@@ -25,7 +25,7 @@ export default async function handler(req, res) {
     name: String(t.name), description: String(t.description || ''), input_schema: t.input_schema || { type: 'object', properties: {} }
   }));
   const tools = [...userTools];
-  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: tier === 'complex' ? 8 : 3 });
+  if (tier !== 'quick') tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: Math.min(8, Math.max(1, Number(body.searches) || (tier === 'complex' ? 8 : 3))) });
 
   const quick = tier === 'quick';
   const params = {
