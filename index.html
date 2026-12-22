@@ -770,7 +770,7 @@ async function summarize(id){
 لا تضيف شي مو موجود في التفريغ.
 
 التفريغ:
-${src}`+(EN?'\n\nIMPORTANT: write the whole summary in English, with English headings: Summary, Key points, Decisions, Tasks and dates, Open questions.':''),{cache:false,modelTier:'complex'});
+${src}`+(EN?'\n\nIMPORTANT: write the whole summary in English, with English headings: Summary, Key points, Decisions, Tasks and dates, Open questions.':''),{cache:false});
   const cur=S.notes.find(x=>x.id===id)||n;
   await put('notes',{...cur,summary:(r.text||'').trim(),draft:false});
  }catch(e){toast('ما قدرت ألخص، جرب «لخّص» مرة ثانية');summing.delete(id);render();return}
@@ -1485,7 +1485,8 @@ function hfHeard(h){
 }
 let silTimer=0,typT=0;
 function silT(){clearTimeout(silTimer);if(mode!=='chat')return;silTimer=setTimeout(()=>{if(!listening||!dict||mode!=='chat')return;const h=heard.trim()||$('#q').value.trim();if(!h)return;if(fromMic||(hfOn&&/فهيم|فاهيم|fahim|faheem/i.test(h)))dict.stop().catch(()=>{})},3000)}
-$('#q').addEventListener('input',()=>{clearTimeout(typT);if(listening)return;typT=setTimeout(()=>{const v=$('#q').value.trim();if(v&&!busy&&!listening){if(voiceOn)ssUnlock();ask(v)}},3000)});
+// Typed messages are sent only with the send button or Enter (no auto-send after a pause), so half-typed messages don't cost tokens.
+$('#q').addEventListener('input',()=>{clearTimeout(typT)});
 $('#q').addEventListener('focus',()=>{if(voiceOn)ssUnlock()});
 function wireDict(){
  hfBtn();
