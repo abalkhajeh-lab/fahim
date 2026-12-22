@@ -144,8 +144,11 @@
       input_schema: t.inputSchema && t.inputSchema.type ? t.inputSchema : { type: 'object', properties: {} }
     }));
     let text = '';
-    for (let step = 0; step < 12; step++) {
-      const res = await callApi({ messages, tools: toolDefs, tier: opts.modelTier || 'default' });
+    // Step limit keeps one message from running up many calls. On the last step Claude is told to stop
+    // and say what is done and what is left, with the same tools so the prompt cache still applies.
+    const maxSteps = opts.maxSteps || 6;
+    for (let step = 0; step < maxSteps; step++) {
+      const res = await callApi({ messages, tools: toolDefs, tier: opts.modelTier || 'default', searches: opts.searches });
       const content = Array.isArray(res.content) ? res.content : [];
       messages.push({ role: 'assistant', content });
       const t = content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
@@ -164,6 +167,7 @@
           return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: String((e && e.message) || e || 'error') };
         }
       }));
+      if (step === maxSteps - 2) results.push({ type: 'text', text: 'You have reached the step limit: do not call any more tools. Reply now with what you did and, briefly, what is still left that the user can ask for again.' });
       messages.push({ role: 'user', content: results });
     }
     if (opts.onText) try { opts.onText({ text }); } catch (e) {}
